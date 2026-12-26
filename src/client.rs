@@ -4033,8 +4033,7 @@ pub fn start_video_thread<F, T>(
         sync_cpu_usage();
         get_hwcodec_config();
         let mut video_handler = None;
-        let mut count = 0;
-        let mut duration = std::time::Duration::ZERO;
+        let mut ewma_frame_us: Option<f64> = None;
         let mut skip_beginning = 0;
         let mut presentation = presentation::Presentation::default();
         loop {
@@ -4105,14 +4104,13 @@ pub fn start_video_thread<F, T>(
                                         *chroma.write().unwrap() = tmp_chroma;
                                     }
 
-                                    // fps calculation
+                                    // fps calculation (per-frame EWMA for fast recovery after transient spikes)
                                     fps_calculate(
                                         &mut skip_beginning,
                                         &fps,
                                         format_changed,
                                         start.elapsed(),
-                                        &mut count,
-                                        &mut duration,
+                                        &mut ewma_frame_us,
                                     );
                                 }
                                 Err(e) => {
@@ -4157,6 +4155,8 @@ pub fn start_video_thread<F, T>(
                     }
                     MediaData::Reset => {
                         presentation = presentation::Presentation::default();
+                        ewma_frame_us = None;
+                        skip_beginning = 0;
                         if let Some(handler) = video_handler.as_mut() {
                             handler.reset(None);
                         }
@@ -4218,29 +4218,68 @@ fn fps_calculate(
     fps: &Arc<RwLock<Option<usize>>>,
     format_changed: bool,
     elapsed: std::time::Duration,
-    count: &mut usize,
-    duration: &mut std::time::Duration,
+    ewma_frame_us: &mut Option<f64>,
 ) {
     if format_changed {
-        *count = 0;
-        *duration = std::time::Duration::ZERO;
+        *ewma_frame_us = None;
         *skip_beginning = 0;
     }
-    // // The first frame will be very slow
+    // The first few frames during decoder warmup are often anomalously slow.
     if *skip_beginning < 3 {
         *skip_beginning += 1;
         return;
     }
-    *duration += elapsed;
-    *count += 1;
-    let ms = duration.as_millis();
-    if *count % 10 == 0 && ms > 0 {
-        *fps.write().unwrap() = Some((*count as usize) * 1000 / (ms as usize));
-    }
-    // Clear to get real-time fps
-    if *count >= 30 {
-        *count = 0;
-        *duration = Duration::ZERO;
+    // Clamp per-frame decode duration to [1ms, 250ms] so one OS stall or window
+    // switch spike cannot poison decode_fps for minutes.
+    let sample_us = (elapsed.as_micros() as f64).clamp(1_000.0, 250_000.0);
+    let avg_us = match *ewma_frame_us {
+        None => sample_us,
+        Some(prev) => {
+            // Asymmetric EWMA: recover quickly when frames speed back up, while
+            // still damping brief spikes without ignoring sustained slow decoding.
+            let alpha = if sample_us < prev * 0.7 { 0.35 } else { 0.22 };
+            prev * (1.0 - alpha) + sample_us * alpha
+        }
+    };
+    *ewma_frame_us = Some(avg_us);
+    let est_fps = (1_000_000.0 / avg_us).round().clamp(1.0, 240.0) as usize;
+    *fps.write().unwrap() = Some(est_fps);
+}
+
+#[cfg(test)]
+mod fps_calculate_tests {
+    use super::*;
+
+    #[test]
+    fn ewma_recovers_within_a_few_frames_after_transient_stall() {
+        let fps = Arc::new(RwLock::new(None));
+        let mut skip = 0;
+        let mut ewma = None;
+
+        // First 3 warmup frames are skipped
+        for _ in 0..3 {
+            fps_calculate(&mut skip, &fps, false, Duration::from_millis(500), &mut ewma);
+        }
+        assert!(fps.read().unwrap().is_none());
+
+        // Steady 60fps decode (16ms/frame)
+        for _ in 0..5 {
+            fps_calculate(&mut skip, &fps, false, Duration::from_millis(16), &mut ewma);
+        }
+        let steady = fps.read().unwrap().unwrap();
+        assert!(steady >= 58 && steady <= 64, "steady={steady}");
+
+        // Single huge 1500ms OS/window stall is clamped to 250ms and damped
+        fps_calculate(&mut skip, &fps, false, Duration::from_millis(1500), &mut ewma);
+        let dipped = fps.read().unwrap().unwrap();
+        assert!(dipped >= 12, "single spike should not crush fps to 4: dipped={dipped}");
+
+        // 8 normal 16ms frames (~0.13s) recover quickly back above 52 fps (legacy took 20-30 frames!)
+        for _ in 0..8 {
+            fps_calculate(&mut skip, &fps, false, Duration::from_millis(16), &mut ewma);
+        }
+        let recovered = fps.read().unwrap().unwrap();
+        assert!(recovered >= 52, "expected fast recovery >= 52, got {recovered}");
     }
 }
 

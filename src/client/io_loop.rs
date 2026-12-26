@@ -1602,11 +1602,8 @@ impl<T: InvokeUiSession> Remote<T> {
         let Some(min_decode_fps) = min_decode_fps else {
             return;
         };
-        let mut limited_fps = if direct {
-            min_decode_fps * 9 / 10 // 30 got 27
-        } else {
-            min_decode_fps * 4 / 5 // 30 got 24
-        };
+        let low_latency = crate::is_low_latency_enabled();
+        let mut limited_fps = compute_limited_decode_fps(min_decode_fps, direct, low_latency);
         if limited_fps > custom_fps {
             limited_fps = custom_fps;
         }
@@ -1627,7 +1624,22 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             if len <= 1 {
                 ctl.idle_counter += 1;
-                if ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps {
+                if low_latency {
+                    // Recover quickly once the decode queue drains instead of
+                    // waiting 4+ ticks or stalling inside a 3-fps deadband.
+                    if ctl.idle_counter >= 2 && last_auto_fps < limited_fps {
+                        return Some(true);
+                    }
+                    // When the queue stays completely empty and the decoder has
+                    // headroom above the current cap, probe smoothly back toward custom_fps.
+                    if len == 0
+                        && ctl.idle_counter >= 3
+                        && last_auto_fps < custom_fps
+                        && min_decode_fps > last_auto_fps
+                    {
+                        return Some(true);
+                    }
+                } else if ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps {
                     return Some(true);
                 }
             }
@@ -1640,14 +1652,16 @@ impl<T: InvokeUiSession> Remote<T> {
         let should_decrease = trendings.iter().any(|v| *v == Some(false));
         let should_increase = !should_decrease && trendings.iter().any(|v| *v == Some(true));
         if last_auto_fps.is_none() || should_decrease || should_increase {
-            // limited_fps to ensure decoding is faster than encoding
-            let mut auto_fps = limited_fps;
-            if should_decrease && limited_fps < max_queue_len {
-                auto_fps = limited_fps / 2;
-            }
-            if auto_fps < 1 {
-                auto_fps = 1;
-            }
+            let auto_fps = compute_target_auto_fps(
+                limited_fps,
+                min_decode_fps,
+                custom_fps,
+                last_auto_fps,
+                max_queue_len,
+                should_decrease,
+                should_increase,
+                low_latency,
+            );
             if Some(auto_fps) != last_auto_fps {
                 let mut misc = Misc::new();
                 misc.set_option(OptionMessage {
@@ -1663,7 +1677,6 @@ impl<T: InvokeUiSession> Remote<T> {
             }
         }
         // send refresh
-        let low_latency = crate::is_low_latency_enabled();
         for (display, thread) in self.video_threads.iter_mut() {
             let ctl = &mut thread.fps_control;
             let video_queue = thread.video_queue.read().unwrap();
@@ -3191,6 +3204,51 @@ impl RemoveJob {
     }
 }
 
+#[inline]
+fn compute_limited_decode_fps(min_decode_fps: usize, direct: bool, low_latency: bool) -> usize {
+    if direct || low_latency {
+        // Local decoding speed does not depend on relay vs direct; avoid penalizing
+        // self-hosted low-latency relays by an extra 20% cap.
+        min_decode_fps * 9 / 10
+    } else {
+        min_decode_fps * 4 / 5
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn compute_target_auto_fps(
+    limited_fps: usize,
+    min_decode_fps: usize,
+    custom_fps: usize,
+    last_auto_fps: Option<usize>,
+    max_queue_len: usize,
+    should_decrease: bool,
+    should_increase: bool,
+    low_latency: bool,
+) -> usize {
+    let mut auto_fps = limited_fps;
+    if should_decrease && limited_fps < max_queue_len {
+        auto_fps = if low_latency {
+            // Gentle 25% step-down instead of halving down to 1 fps on brief stalls.
+            (limited_fps * 3 / 4).max(4).min(limited_fps)
+        } else {
+            limited_fps / 2
+        };
+    } else if low_latency && should_increase {
+        if let Some(prev) = last_auto_fps {
+            if max_queue_len == 0 && prev >= limited_fps && prev < custom_fps {
+                let gap = custom_fps.saturating_sub(prev);
+                let step = (gap / 2).clamp(3, 12);
+                auto_fps = (prev + step).min(custom_fps).min(min_decode_fps);
+            } else {
+                auto_fps = limited_fps.max(prev);
+            }
+        }
+    }
+    auto_fps.max(1)
+}
+
 #[derive(Debug, Default)]
 struct FpsControl {
     refresh_times: usize,
@@ -3319,6 +3377,33 @@ mod tests {
             let msg = Message::parse_from_bytes(&bytes).unwrap();
             assert_eq!(msg.misc().option().custom_fps, expected);
         }
+    }
+
+    #[test]
+    fn low_latency_fps_control_avoids_relay_penalty_and_recovers_fast() {
+        // Relay in low-latency mode uses 90% instead of legacy 80%
+        assert_eq!(compute_limited_decode_fps(60, false, true), 54);
+        assert_eq!(compute_limited_decode_fps(60, false, false), 48);
+        // Gentle 25% step-down on overload instead of halving
+        assert_eq!(
+            compute_target_auto_fps(12, 14, 60, Some(20), 20, true, false, true),
+            9
+        );
+        assert_eq!(
+            compute_target_auto_fps(12, 14, 60, Some(20), 20, true, false, false),
+            6
+        );
+        // Fast recovery once decode queue drains back to 0
+        let step1 = compute_target_auto_fps(54, 60, 60, Some(10), 0, false, true, true);
+        assert_eq!(step1, 54);
+        // Probing smoothly from 54 -> 57 -> 60 when queue remains empty and decoder has headroom
+        let step2 = compute_target_auto_fps(54, 60, 60, Some(54), 0, false, true, true);
+        assert_eq!(step2, 57);
+        let step3 = compute_target_auto_fps(54, 60, 60, Some(57), 0, false, true, true);
+        assert_eq!(step3, 60);
+        // Respects hardware decode ceiling when decoder is truly capped at 18 fps
+        let capped = compute_target_auto_fps(16, 18, 60, Some(16), 0, false, true, true);
+        assert_eq!(capped, 18);
     }
 }
 

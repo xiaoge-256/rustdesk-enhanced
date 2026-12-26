@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.16 线上最新</span>
+        <span id="topVersionText">v1.5.17 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.16</strong>
+              <strong id="winVersion">v1.5.17</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">b7ce548032bdcf55d157244cb5259f937a1fa68773887b1df7809949a55e22b4</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">c20794e80ede5ad24e8fe58e06b450ccb0d656f07e5bdae20ed83dddef52c5a1</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.16/rustdesk-1.5.16-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.17/rustdesk-1.5.17-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.16</strong>
+              <strong id="apkVersion">v1.5.17</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">9309746cb61c32697bf935a425ce0ca07c18c5488bb69441727bc6eb3cc3dc3a</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">a570c52e1310c9d6e029ee8d349740fa77fa837542e67a142593fe8ad2e99951</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.16/rustdesk-1.5.16-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.17/rustdesk-1.5.17-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -2541,8 +2541,19 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
-            <span class="ver-num">v1.5.16</span>
+            <span class="ver-num">v1.5.17</span>
             <span class="ver-tag">当前最新</span>
+          </div>
+          <ul>
+            <li>彻底修复原版 RustDesk 解码自适应限流“一降就砸穿、几分钟爬不回 60fps”的死锁缺陷：将 <code>fps_calculate</code> 重构为逐帧非对称 EWMA 滑动平均（单帧毛刺钳制且 0.13 秒内自动回弹）。</li>
+            <li>优化 <code>io_loop.rs</code> 低延迟 <code>fps_control</code> 策略：取消自建中转额外 8 折降帧惩罚、过载仅温和步降 25% 不再腰斩至 1fps、队列清空 2–3 秒内自动平滑试探回升至满血 60fps。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.16</span>
+            <span class="ver-tag">动态中转壁纸同步</span>
           </div>
           <ul>
             <li>彻底移除壁纸上传与拉取地址硬编码及私人密钥：双端自动跟随用户在「设置 → 网络」填写的自建中继服务器（留空时回退 ID 服务器）动态推导壁纸服务地址，使用官方公共服务器时不发起任何壁纸请求。</li>
@@ -2646,20 +2657,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.16",
-      published_at: "2026-12-26T13:14:43Z",
+      version: "1.5.17",
+      published_at: "2026-12-26T18:41:00Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.16-x64-install.exe",
-          size: 25589760,
-          sha256: "b7ce548032bdcf55d157244cb5259f937a1fa68773887b1df7809949a55e22b4"
+          file_name: "rustdesk-1.5.17-x64-install.exe",
+          size: 25588224,
+          sha256: "c20794e80ede5ad24e8fe58e06b450ccb0d656f07e5bdae20ed83dddef52c5a1"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.16-arm64.apk",
-          size: 30100092,
-          sha256: "9309746cb61c32697bf935a425ce0ca07c18c5488bb69441727bc6eb3cc3dc3a"
+          file_name: "rustdesk-1.5.17-arm64.apk",
+          size: 30100081,
+          sha256: "a570c52e1310c9d6e029ee8d349740fa77fa837542e67a142593fe8ad2e99951"
         }
       ]
     };
@@ -2682,7 +2693,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.16";
+      const ver = meta.version || "1.5.17";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

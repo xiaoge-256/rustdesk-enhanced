@@ -69,7 +69,7 @@
 
 ### 1. 零积压低延迟渲染管线（Rust 核心）
 - **零积压呈现闸门（`src/client/presentation.rs`）**：解码线程始终解码全部参考帧以防止参考链断裂花屏；当解码队列中已有更新帧等待时自动跳过陈旧中间帧的 UI 纹理上传，并以 `16ms`（~60fps）作为保底间隔防止高负载饿死。
-- **IDR 关键帧即时清队 & 低积压快刷（`src/client/io_loop.rs`）**：收到新关键帧立即清空历史积压旧帧；低延迟模式下队列容忍上限收紧至 `4` 帧、刷新冷却由 `10s` 缩短至 `3s`。
+- **IDR 关键帧即时清队 & 低积压快刷 & 快速回升限流（`src/client.rs` & `src/client/io_loop.rs`）**：收到新关键帧立即清空历史积压旧帧；低延迟模式下队列容忍上限收紧至 `4` 帧、刷新冷却由 `10s` 缩短至 `3s`；将解码帧率统计重构为**逐帧非对称 EWMA 滑动平均**（单帧毛刺自动钳制且 0.13s 内快速回弹），并优化 `fps_control`（取消中继 8 折惩罚、过载仅温和步降 25% 不腰斩、队列清空 2–3 秒内平滑试探爬回满血 `60fps`）。
 - **60fps 智能协商（`src/client.rs` & `src/common.rs`）**：默认开启低延迟渲染选项（`allow-low-latency-rendering`）；连入自建中转服务器或 P2P 直连时自动放开并协商 `60fps`。
 
 ### 2. 双端极简界面与电脑真实壁纸展示
@@ -157,7 +157,7 @@ Fork 本仓库后，直接进入 **Actions → `RustDesk Windows and Android tes
 ```powershell
 # 首次构建加 -InstallDependencies 自动按根目录 vcpkg.json 安装 x64-windows-static 依赖
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDependencies
-# 产物输出至：dist/rustdesk-1.5.16-x64-install.exe
+# 产物输出至：dist/rustdesk-1.5.17-x64-install.exe
 ```
 
 #### 2. 编译 Android arm64-v8a APK
@@ -171,7 +171,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDepen
 
   # 3) 打包并校验 arm64-v8a APK（默认使用 debug 测试签名；加 -UseReleaseKeystore 使用正式 keystore）
   powershell -ExecutionPolicy Bypass -File scripts/package-android.ps1
-  # 产物输出至：dist/rustdesk-1.5.16-arm64.apk
+  # 产物输出至：dist/rustdesk-1.5.17-arm64.apk
   ```
 - **在 Linux / macOS 上编译 Rust 核心**（无需 `hwcodec` 补丁）：
   ```bash
