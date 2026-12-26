@@ -12,6 +12,7 @@ import ffi.FFI
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.ServiceConnection
@@ -21,7 +22,11 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
@@ -55,8 +60,13 @@ class MainActivity : FlutterActivity() {
     }
 
     private val channelTag = "mChannel"
+    private val mobileRemoteChannelTag = "com.carriez.flutter_hbb/mobile_remote"
     private val logTag = "mMainActivity"
     private var mainService: MainService? = null
+    private var mobileRemoteChannel: MethodChannel? = null
+    private var remoteImeEditText: RemoteImeEditText? = null
+    private var isRemoteSessionActive: Boolean = false
+    private var isNativeImeVisible: Boolean = false
     private sealed class PendingPicker {
         data class ImportFiles(val result: MethodChannel.Result) : PendingPicker()
         data class ExportFile(val source: File, val result: MethodChannel.Result) : PendingPicker()
@@ -92,6 +102,11 @@ class MainActivity : FlutterActivity() {
             channelTag
         )
         initFlutterChannel(flutterMethodChannel!!)
+        mobileRemoteChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            mobileRemoteChannelTag
+        )
+        initMobileRemoteChannel(mobileRemoteChannel!!)
         thread {
             try {
                 setCodecInfo()
@@ -103,12 +118,132 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!isRemoteSessionActive && !isTabletDevice()) {
+            if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
         val inputPer = InputService.isOpen
         activity.runOnUiThread {
             flutterMethodChannel?.invokeMethod(
                 "on_state_changed",
                 mapOf("name" to "input", "value" to inputPer.toString())
             )
+        }
+    }
+
+    private fun isTabletDevice(): Boolean {
+        return resources.configuration.smallestScreenWidthDp >= 600
+    }
+
+    private fun applyScreenOrientationMode(mode: String) {
+        when (mode) {
+            "sensor" -> {
+                isRemoteSessionActive = true
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            }
+            "landscape" -> {
+                isRemoteSessionActive = true
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            "remote_portrait" -> {
+                isRemoteSessionActive = true
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            "portrait" -> {
+                isRemoteSessionActive = false
+                requestedOrientation = if (isTabletDevice()) {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+            "unspecified" -> {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            else -> {
+                if (!isTabletDevice()) {
+                    isRemoteSessionActive = false
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+        }
+    }
+
+    private fun ensureRemoteImeView(): RemoteImeEditText {
+        remoteImeEditText?.let { return it }
+        val editText = RemoteImeEditText(this).apply {
+            visibility = View.GONE
+            onCommitText = { committed ->
+                runOnUiThread {
+                    mobileRemoteChannel?.invokeMethod("on_remote_ime_commit", committed)
+                }
+            }
+            onSpecialKey = { keyCode ->
+                runOnUiThread {
+                    mobileRemoteChannel?.invokeMethod("on_remote_ime_key", keyCode)
+                }
+            }
+        }
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val lp = FrameLayout.LayoutParams(1, 1)
+        root.addView(editText, lp)
+        remoteImeEditText = editText
+        return editText
+    }
+
+    private fun showRemoteIme() {
+        isNativeImeVisible = true
+        window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        val editText = ensureRemoteImeView()
+        editText.visibility = View.VISIBLE
+        editText.resetBuffer()
+        editText.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        editText.post {
+            if (!isNativeImeVisible) return@post
+            editText.requestFocus()
+            imm?.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideRemoteIme() {
+        isNativeImeVisible = false
+        val editText = remoteImeEditText
+        if (editText != null) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(editText.windowToken, 0)
+            editText.clearFocus()
+            editText.resetBuffer()
+            editText.visibility = View.GONE
+        }
+        findViewById<FlutterView>(FlutterActivity.FLUTTER_VIEW_ID)?.requestFocus()
+    }
+
+    private fun initMobileRemoteChannel(channel: MethodChannel) {
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "set_screen_orientation" -> {
+                    val mode = call.arguments as? String ?: "portrait"
+                    runOnUiThread {
+                        applyScreenOrientationMode(mode)
+                        result.success(true)
+                    }
+                }
+                "show_remote_ime" -> {
+                    runOnUiThread {
+                        showRemoteIme()
+                        result.success(true)
+                    }
+                }
+                "hide_remote_ime" -> {
+                    runOnUiThread {
+                        hideRemoteIme()
+                        result.success(true)
+                    }
+                }
+                else -> result.notImplemented()
+            }
         }
     }
 
@@ -248,6 +383,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!isTabletDevice()) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         val updates = File(cacheDir, "verified-updates")
         if (updates.isDirectory || updates.mkdirs()) FFI.setAndroidUpdateDirectory(updates.absolutePath)
         if (_rdClipboardManager == null) {
@@ -311,6 +449,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        hideRemoteIme()
+        remoteImeEditText = null
         documentPicker.close()
         Log.e(logTag, "onDestroy")
         // The process can outlive the UI whenever something keeps it alive:

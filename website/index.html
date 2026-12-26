@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.13 线上最新</span>
+        <span id="topVersionText">v1.5.14 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.13</strong>
+              <strong id="winVersion">v1.5.14</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">284cd0fcc5b2335c293178d10a498284ade61146cc7536b82350e9c1564039c4</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">1bcc86e0ee0b5e642f797052147c77798e0f299780bdeee8c6087ab702523d38</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.13/rustdesk-1.5.13-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.14/rustdesk-1.5.14-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.13</strong>
+              <strong id="apkVersion">v1.5.14</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">7c57e51a76337406548c488a141b736518bb64e77c42f076db399ed383c9bef7</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">faec4f6cf8788e9c7e50ef591e9ab554bd95bac130e495f5435f3f17f9411509</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.13/rustdesk-1.5.13-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.14/rustdesk-1.5.14-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -1651,7 +1651,7 @@
           <span>正在同步线上最新发版清单…</span>
         </div>
         <div>
-          最近发布时间：<strong id="publishedAt">2026-12-25</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
+          最近发布时间：<strong id="publishedAt">2026-12-26</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
         </div>
       </div>
     </div>
@@ -1926,11 +1926,11 @@
             <span class="cat-tag mobile">移动端操控</span>
             <span class="scope-tag">Android</span>
           </div>
-          <h3>悬浮模拟鼠标滚轮 + 智能唤起系统输入法 &amp; 退格修复</h3>
-          <p>右侧新增可开关悬浮「模拟鼠标滚轮胶囊条」（支持长按连滚与按住上下滑动）；点击远程输入框自动识别 I-Beam 文本光标唤起系统输入法，并彻底修复手机端退格键失效问题。</p>
+          <h3>悬浮模拟滚轮 + 原生语音转文字输入 &amp; 自动横竖屏</h3>
+          <p>右侧内置可开关「模拟鼠标滚轮胶囊条」；Android 端采用原生 <code>InputConnection</code> 拦截通道，完美支持系统输入法语音转文字整句自动输入电脑输入框（无横屏白框遮挡、退格/回车全链路可靠）；远控时支持手机横拿传感器自动切横屏，退出远控立刻锁定竖屏不残留。</p>
           <div class="vs-box">
-            <span class="vs-old">原版：单手滚动网页困难、点击输入框需手动点键盘、退格异常</span>
-            <span class="vs-new">现版：单指滑轮胶囊 + 自动弹系统输入法 + 退格键 100% 可用</span>
+            <span class="vs-old">原版：单手滚轮不便、语音转文字丢句、退出横屏远控易卡横屏</span>
+            <span class="vs-new">现版：单指滑轮 + 语音转文字自动上屏 + 自动横竖屏与退出秒回竖屏</span>
           </div>
         </div>
 
@@ -1995,9 +1995,9 @@
               <td class="col-new" data-label="增强版">长按 300ms 左键拖拽 + 双指零延迟右键；4dp 底层直通 + 0.5x~2.0x 灵敏度；8dp 边缘推屏不晃屏</td>
             </tr>
             <tr>
-              <td>滚轮与文字输入</td>
-              <td class="col-old" data-label="官方原版">三指滑动滚轮不易单手操作；输入法需手动调起</td>
-              <td class="col-new" data-label="增强版">右侧悬浮模拟鼠标滚轮胶囊条；I-Beam 光标自动唤起系统输入法 + 退格键彻底修复</td>
+              <td>滚轮、输入法与横竖屏</td>
+              <td class="col-old" data-label="官方原版">三指滑动滚轮不易单手操作；语音转文字常丢字；横屏切换依赖系统设置且退出易残留</td>
+              <td class="col-new" data-label="增强版">悬浮模拟滚轮胶囊条；原生 <code>InputConnection</code> 支持语音转文字自动上屏 + 退格修复；远控自动横竖屏、退出强制锁回竖屏</td>
             </tr>
             <tr>
               <td>观看模式防误控</td>
@@ -2030,7 +2030,7 @@
           </div>
           <ul>
             <li><strong>零积压帧流水线：</strong>关键帧清队、4 帧快刷、参考帧必解 + 陈旧帧跳显。</li>
-            <li><strong>移动端全套手势：</strong>长按左键拖拽、双指右键、模拟滚轮、4dp 指针直通、8dp 边缘推屏不晃屏、I-Beam 自动输入法与退格修复。</li>
+            <li><strong>移动端全套手势与输入：</strong>长按左键拖拽、双指右键、模拟滚轮、4dp 指针直通、8dp 边缘推屏不晃屏、远控传感器自动横竖屏（退出锁回竖屏）、原生 IME 支持系统输入法语音转文字与退格修复。</li>
             <li><strong>双端 UI 与防误控：</strong>冰川白极简界面、Windows 本机壁纸直读、观看模式双重硬拦截、软件内热更新。</li>
           </ul>
         </div>
@@ -2519,8 +2519,20 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
-            <span class="ver-num">v1.5.13</span>
+            <span class="ver-num">v1.5.14</span>
             <span class="ver-tag">当前最新</span>
+          </div>
+          <ul>
+            <li>新增远控时手机传感器自动横竖屏切换（即使系统关闭“自动旋转”，横拿手机也会自动切横屏），并保留控制中心手动「旋转屏幕」切换。</li>
+            <li>三层兜底彻底修复退出远控后主页/非远控界面概率卡在横屏的 Bug（退出即刻同步锁回竖屏，平板保持自由旋转）。</li>
+            <li>新增 Android 原生 <code>RemoteImeEditText</code> 通道直接拦截 <code>commitText</code> / <code>finishComposingText</code>，完美支持手机系统输入法「语音转文字」自动输入电脑输入框，同时消除横屏全屏编辑框遮挡并保障退格/回车键稳定可用。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.13</span>
+            <span class="ver-tag">壁纸与观看模式</span>
           </div>
           <ul>
             <li>Windows 桌面端接入本机真实系统壁纸零延迟直读（15 秒自动感知换壁纸）与远端壁纸展示，侧边栏自动去重本机条目。</li>
@@ -2588,20 +2600,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.13",
-      published_at: "2026-12-25T00:16:00Z",
+      version: "1.5.14",
+      published_at: "2026-12-26T09:00:38Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.13-x64-install.exe",
-          size: 25584640,
-          sha256: "284cd0fcc5b2335c293178d10a498284ade61146cc7536b82350e9c1564039c4"
+          file_name: "rustdesk-1.5.14-x64-install.exe",
+          size: 25577984,
+          sha256: "1bcc86e0ee0b5e642f797052147c77798e0f299780bdeee8c6087ab702523d38"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.13-arm64.apk",
-          size: 30095011,
-          sha256: "7c57e51a76337406548c488a141b736518bb64e77c42f076db399ed383c9bef7"
+          file_name: "rustdesk-1.5.14-arm64.apk",
+          size: 30095144,
+          sha256: "faec4f6cf8788e9c7e50ef591e9ab554bd95bac130e495f5435f3f17f9411509"
         }
       ]
     };
@@ -2624,7 +2636,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.13";
+      const ver = meta.version || "1.5.14";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

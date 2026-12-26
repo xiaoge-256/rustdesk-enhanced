@@ -16,6 +16,7 @@ import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 import '../pages/server_page.dart';
 import '../pages/settings_page.dart';
+import '../utils/mobile_remote_bridge.dart';
 import 'peer_thumbnail_store.dart';
 
 enum _DeviceFilter { all, favorites, lan }
@@ -30,7 +31,8 @@ class ModernMobileShell extends StatefulWidget {
   State<ModernMobileShell> createState() => _ModernMobileShellState();
 }
 
-class _ModernMobileShellState extends State<ModernMobileShell> {
+class _ModernMobileShellState extends State<ModernMobileShell>
+    with WidgetsBindingObserver {
   static const Color _kLightBg = Color(0xFFF3F5F8);
   static const Color _kDarkBg = Color(0xFF0C121D);
   static const Color _kAccentBlue = Color(0xFF2F6BFF);
@@ -56,6 +58,8 @@ class _ModernMobileShellState extends State<ModernMobileShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    MobileRemoteBridge.lockNonRemotePortrait();
     _lowLatency = mainGetLocalBoolOptionSync(kOptionLowLatency);
     _recentPeers = Peers(
       name: 'modern_mobile_recent',
@@ -106,7 +110,16 @@ class _ModernMobileShellState extends State<ModernMobileShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !MobileRemoteBridge.isRemoteSessionActive) {
+      MobileRemoteBridge.lockNonRemotePortrait();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _onlineTimer?.cancel();
     _partnerIdCtrl.removeListener(_onPartnerIdChanged);
     _recentPeers.removeListener(_onPeersChanged);

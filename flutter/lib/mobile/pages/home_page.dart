@@ -9,6 +9,7 @@ import '../../common/widgets/chat_page.dart';
 import '../../common/widgets/brand_mark.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
+import '../utils/mobile_remote_bridge.dart';
 import '../widgets/modern_mobile_shell.dart';
 import 'connection_page.dart';
 
@@ -45,6 +46,7 @@ class HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    MobileRemoteBridge.lockNonRemotePortrait();
     initPages();
   }
 

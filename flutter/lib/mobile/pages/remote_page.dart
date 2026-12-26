@@ -23,6 +23,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
+import '../utils/mobile_remote_bridge.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/peer_thumbnail_store.dart';
@@ -92,6 +93,7 @@ class RemotePage extends StatefulWidget {
 class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
   Timer? _autoImeTimer;
+  Timer? _orientationResizeTimer;
   DateTime? _lastManualKeyboardCloseAt;
   int _lastBackspaceSentMs = 0;
   bool _showBar = false;
@@ -103,13 +105,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showVirtualKeyboard = false;
   MobileKeyboardTab _keyboardTab = MobileKeyboardTab.ime;
   bool _showGameOverlay = false;
-  bool _isLandscapeLocked = false;
+  MobileRemoteOrientationMode _orientationMode =
+      MobileRemoteOrientationMode.auto;
+  bool _nativeImeActive = false;
   String _value = '';
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   final GlobalKey _thumbBoundaryKey = GlobalKey();
   Timer? _thumbCaptureTimer;
   Timer? _iosKeyboardWorkaroundTimer;
+
+  bool get _isLandscapeLocked =>
+      _orientationMode == MobileRemoteOrientationMode.landscape;
+
+  bool get _useNativeAndroidIme => isAndroid && !isWeb;
+
+  final MobileImeTextProcessor _imeProcessor =
+      MobileImeTextProcessor(initialBuffer: initText);
 
   final _blockableOverlayState = BlockableOverlayState();
 
@@ -137,6 +149,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Enable physical sensor auto-rotation inside remote control (portrait <-> landscape).
+    unawaited(MobileRemoteBridge.applyRemoteOrientation(
+        MobileRemoteOrientationMode.auto));
+    if (_useNativeAndroidIme) {
+      MobileRemoteBridge.attachImeCallbacks(
+        onCommitText: _handleNativeImeCommitText,
+        onSpecialKey: _handleNativeImeSpecialKey,
+      );
+    } else {
+      _textController.addListener(_onFlutterTextControllerChanged);
+    }
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -167,7 +190,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         showToast(translate('Automatically record outgoing sessions'));
       }
       _disableAndroidSoftKeyboard(
-          isKeyboardVisible: keyboardVisibilityController.isVisible);
+          isKeyboardVisible:
+              keyboardVisibilityController.isVisible || _nativeImeActive);
       // Seed shortcut action callbacks once the session is ready, so that
       // global keyboard shortcuts work even if the user never opens the
       // toolbar menu. The returned list is intentionally discarded — the
@@ -216,6 +240,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    _orientationResizeTimer?.cancel();
+    if (_useNativeAndroidIme) {
+      _nativeImeActive = false;
+      MobileRemoteBridge.detachImeCallbacks();
+      unawaited(MobileRemoteBridge.hideRemoteIme());
+    } else {
+      _textController.removeListener(_onFlutterTextControllerChanged);
+    }
+    // Synchronously restore non-remote portrait lock BEFORE any await so exiting
+    // from landscape remote control never leaves the home screen stuck in landscape.
+    unawaited(MobileRemoteBridge.lockNonRemotePortrait());
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -246,9 +281,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     gFFI.dialogManager.dismissAll();
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
-    if (_isLandscapeLocked) {
-      await SystemChrome.setPreferredOrientations([]);
-    }
+    await MobileRemoteBridge.lockNonRemotePortrait();
     WakelockManager.disable(_uniqueKey);
     await keyboardSubscription.cancel();
     removeSharedStates(widget.id);
@@ -298,10 +331,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     inputModel.keyboardInputAllowed = false;
 
     // Ensure soft keyboard is not active before user confirms.
-    _showEdit = false;
-    gFFI.invokeMethod("enable_soft_keyboard", false);
-    _mobileFocusNode.unfocus();
-    _physicalFocusNode.requestFocus();
+    _closeSystemKeyboard();
     setState(() {});
   }
 
@@ -321,8 +351,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void onSoftKeyboardChanged(bool visible) {
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
-      // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
-      if (gFFI.chatModel.chatWindowOverlayEntry == null &&
+      // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard.
+      // Never set FLAG_ALT_FOCUSABLE_IM while native remote IME is active, otherwise
+      // voice-to-text popups/overlays that briefly toggle keyboard visibility get killed.
+      if (!_nativeImeActive &&
+          gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         gFFI.invokeMethod("enable_soft_keyboard", false);
       }
@@ -346,13 +379,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _iosKeyboardWorkaroundTimer = null;
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted) return;
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
-        _mobileFocusNode.requestFocus();
+        if (!(_useNativeAndroidIme && _nativeImeActive)) {
+          _mobileFocusNode.requestFocus();
+        }
       });
     }
     // update for Scaffold
-    setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _handleIOSSoftKeyboardInput(String newValue) {
@@ -418,8 +456,66 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
+  void _sendCommittedRemoteSegments(List<MobileImeSegment> segments) {
+    if (!inputModel.keyboardInputAllowed || !inputModel.keyboardPerm) return;
+    if (inputModel.isViewOnly || inputModel.isViewCamera) return;
+    for (final seg in segments) {
+      if (seg.isEnter) {
+        inputModel.sendVirtualKey('VK_RETURN', down: true);
+        inputModel.sendVirtualKey('VK_RETURN', down: false);
+      } else if (seg.isSpace) {
+        inputModel.sendVirtualKey('VK_SPACE', down: true);
+        inputModel.sendVirtualKey('VK_SPACE', down: false);
+      } else if (seg.text != null && seg.text!.isNotEmpty) {
+        final t = seg.text!;
+        if (t.length == 1 && t.codeUnitAt(0) < 128) {
+          inputChar(t);
+        } else {
+          bind.sessionInputString(sessionId: sessionId, value: t);
+        }
+      }
+    }
+  }
+
+  void _handleNativeImeCommitText(String text) {
+    if (!mounted) return;
+    final segments = splitCommittedRemoteText(text);
+    if (segments.isNotEmpty) {
+      _sendCommittedRemoteSegments(segments);
+    }
+  }
+
+  void _handleNativeImeSpecialKey(int keyCode) {
+    if (!mounted) return;
+    if (!inputModel.keyboardInputAllowed || !inputModel.keyboardPerm) return;
+    if (inputModel.isViewOnly || inputModel.isViewCamera) return;
+    if (keyCode == 67) {
+      _sendReliableBackspace();
+    } else if (keyCode == 66) {
+      inputModel.sendVirtualKey('VK_RETURN', down: true);
+      inputModel.sendVirtualKey('VK_RETURN', down: false);
+    }
+  }
+
+  void _onFlutterTextControllerChanged() {
+    if (_useNativeAndroidIme || isIOS) return;
+    if (!_showEdit || !inputModel.keyboardInputAllowed) return;
+    final action = _imeProcessor.processValue(_textController.value);
+    if (action.isEmpty) return;
+    if (action.backspaceCount > 0) {
+      _sendReliableBackspace(count: action.backspaceCount);
+      if (_textController.text.length < 64) {
+        _resetHiddenInputBuffer();
+      }
+    }
+    if (action.segments.isNotEmpty) {
+      _sendCommittedRemoteSegments(action.segments);
+    }
+  }
+
   void _resetHiddenInputBuffer() {
     _value = initText;
+    _imeProcessor.reset(initText);
     _textController.value = TextEditingValue(
       text: _value,
       selection: TextSelection.collapsed(offset: _value.length),
@@ -428,8 +524,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void _closeSystemKeyboard() {
     _timer?.cancel();
-    if (_showEdit) {
+    _nativeImeActive = false;
+    if (_showEdit && mounted) {
       setState(() => _showEdit = false);
+    } else {
+      _showEdit = false;
+    }
+    if (_useNativeAndroidIme) {
+      unawaited(MobileRemoteBridge.hideRemoteIme());
     }
     gFFI.invokeMethod("enable_soft_keyboard", false);
     _mobileFocusNode.unfocus();
@@ -485,93 +587,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
   }
 
-  void _handleNonIOSSoftKeyboardInput(String newValue) {
-    // Wait until IME finishes composing Chinese/Japanese/Korean pinyin before emitting text.
-    if (_textController.value.isComposingRangeValid) {
-      return;
-    }
-
-    var oldValue = _value;
-    _value = newValue;
-    if (oldValue.isNotEmpty &&
-        newValue.isNotEmpty &&
-        oldValue[0] == '1' &&
-        newValue[0] != '1') {
-      // clipboard
-      oldValue = '';
-    }
-    if (newValue.length == oldValue.length) {
-      // Check if trailing text changed in-place (e.g. IME replacement)
-      int common = 0;
-      while (common < oldValue.length &&
-          common < newValue.length &&
-          oldValue[common] == newValue[common]) {
-        common++;
-      }
-      final diffDel = oldValue.length - common;
-      final diffAdd = newValue.substring(common);
-      if (diffDel > 0) {
-        _sendReliableBackspace(count: diffDel);
-      }
-      if (diffAdd.isNotEmpty) {
-        if (diffAdd.length > 1) {
-          bind.sessionInputString(sessionId: sessionId, value: diffAdd);
-        } else {
-          inputChar(diffAdd);
-        }
-      }
-    } else if (newValue.length < oldValue.length) {
-      final delCount = oldValue.length - newValue.length;
-      _sendReliableBackspace(count: delCount);
-      if (newValue.length < 64) {
-        _resetHiddenInputBuffer();
-      }
-    } else {
-      // Find longest common prefix to handle IME replacements accurately
-      int common = 0;
-      while (common < oldValue.length &&
-          common < newValue.length &&
-          oldValue[common] == newValue[common]) {
-        common++;
-      }
-      final delCount = oldValue.length - common;
-      if (delCount > 0) {
-        _sendReliableBackspace(count: delCount);
-      }
-      final content = newValue.substring(common);
-      if (content.length > 1) {
-        if (oldValue != '' &&
-            content.length == 2 &&
-            (content == '""' ||
-                content == '()' ||
-                content == '[]' ||
-                content == '<>' ||
-                content == "{}" ||
-                content == '”“' ||
-                content == '《》' ||
-                content == '（）' ||
-                content == '【】')) {
-          bind.sessionInputString(sessionId: sessionId, value: content);
-          _resetHiddenInputBuffer();
-          return;
-        }
-        bind.sessionInputString(sessionId: sessionId, value: content);
-      } else if (content.isNotEmpty) {
-        inputChar(content);
-      }
-    }
-  }
-
   // handle mobile virtual keyboard
   void handleSoftKeyboardInput(String newValue) {
     if (!inputModel.keyboardInputAllowed) {
       return;
     }
+    if (_useNativeAndroidIme) {
+      return;
+    }
     if (isIOS) {
       _handleIOSSoftKeyboardInput(newValue);
-    } else {
-      _handleNonIOSSoftKeyboardInput(newValue);
     }
+    // Non-iOS Flutter fallback is handled by `_onFlutterTextControllerChanged`
+    // so `finishComposingText()` transitions (where text is unchanged) are never dropped.
   }
 
   void inputChar(String char) {
@@ -615,6 +643,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void _openKeyboardUnlocked() {
     inputModel.keyboardInputAllowed = true;
     gFFI.invokeMethod("enable_soft_keyboard", true);
+    if (_useNativeAndroidIme) {
+      _timer?.cancel();
+      _nativeImeActive = true;
+      _physicalFocusNode.unfocus();
+      setState(() => _showEdit = true);
+      unawaited(MobileRemoteBridge.showRemoteIme());
+      return;
+    }
     // Reset buffer and explicitly place caret at the very end so Backspace always deletes a char.
     _resetHiddenInputBuffer();
     setState(() => _showEdit = false);
@@ -642,22 +678,33 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           : Offstage());
 
   void _openControlCenter() {
+    if (!_showControlDrawer) {
+      _closeSystemKeyboard();
+    }
     setState(() {
-      _showEdit = false;
       _showControlDrawer = !_showControlDrawer;
     });
   }
 
   Future<void> _toggleOrientation() async {
-    final next = !_isLandscapeLocked;
-    setState(() => _isLandscapeLocked = next);
-    if (next) {
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      await SystemChrome.setPreferredOrientations([]);
+    final isCurrentlyLandscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
+    final next = computeNextManualOrientationMode(
+      currentMode: _orientationMode,
+      isCurrentlyLandscape: isCurrentlyLandscape,
+    );
+    setState(() => _orientationMode = next);
+    await MobileRemoteBridge.applyRemoteOrientation(next);
+    switch (next) {
+      case MobileRemoteOrientationMode.landscape:
+        showToast('已切换为横屏');
+        break;
+      case MobileRemoteOrientationMode.portrait:
+        showToast('已切换为竖屏');
+        break;
+      case MobileRemoteOrientationMode.auto:
+        showToast('已恢复自动旋转');
+        break;
     }
   }
 
@@ -690,18 +737,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   ),
                   backgroundColor: MyTheme.accent,
                   onPressed: () {
-                    setState(() {
-                      if (keyboardIsVisible) {
-                        _showEdit = false;
-                        gFFI.invokeMethod("enable_soft_keyboard", false);
-                        _mobileFocusNode.unfocus();
-                        _physicalFocusNode.requestFocus();
-                      } else if (_showGestureHelp) {
-                        _showGestureHelp = false;
-                      } else {
-                        _showBar = !_showBar;
-                      }
-                    });
+                    if (keyboardIsVisible) {
+                      _closeSystemKeyboard();
+                    } else {
+                      setState(() {
+                        if (_showGestureHelp) {
+                          _showGestureHelp = false;
+                        } else {
+                          _showBar = !_showBar;
+                        }
+                      });
+                    }
                   }),
           bottomNavigationBar: Obx(() => Stack(
                 alignment: Alignment.bottomCenter,
@@ -735,10 +781,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                             child:
                                 OrientationBuilder(builder: (ctx, orientation) {
                               if (_currentOrientation != orientation) {
-                                Timer(const Duration(milliseconds: 200), () {
+                                _currentOrientation = orientation;
+                                _orientationResizeTimer?.cancel();
+                                _orientationResizeTimer =
+                                    Timer(const Duration(milliseconds: 180), () {
+                                  if (!mounted) return;
                                   gFFI.dialogManager
                                       .resetMobileActionsOverlay(ffi: gFFI);
-                                  _currentOrientation = orientation;
                                   gFFI.canvasModel.updateViewStyle();
                                 });
                               }
@@ -1139,7 +1188,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             SizedBox(
               width: 0,
               height: 0,
-              child: !_showEdit
+              child: (!_showEdit || _useNativeAndroidIme)
                   ? Container()
                   : Focus(
                       onKeyEvent: (node, event) {
@@ -1279,7 +1328,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   onPressedTextChat(String id, {bool requestSoftKeyboard = true}) {
     if (gFFI.chatModel.chatWindowOverlayEntry == null) {
-      setState(() => _showEdit = false);
+      _closeSystemKeyboard();
     }
     gFFI.chatModel.changeCurrentKey(MessageKey(id, ChatModel.clientModeID));
     gFFI.chatModel.toggleChatOverlay(requestSoftKeyboard: requestSoftKeyboard);

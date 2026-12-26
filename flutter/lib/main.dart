@@ -28,6 +28,7 @@ import 'common.dart';
 import 'consts.dart';
 import 'mobile/pages/home_page.dart';
 import 'mobile/pages/server_page.dart';
+import 'mobile/utils/mobile_remote_bridge.dart';
 import 'mobile/widgets/deploy_dialog.dart';
 import 'models/platform_model.dart';
 
@@ -175,6 +176,7 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() async {
+  await MobileRemoteBridge.lockNonRemotePortrait();
   await initEnv(kAppTypeMain);
   checkUpdate();
   if (isAndroid) androidChannelInit();

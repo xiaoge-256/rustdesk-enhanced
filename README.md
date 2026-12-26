@@ -19,7 +19,8 @@
 - **全新手势逻辑（`flutter/lib/common/widgets/remote_input.dart` & `gestures.dart`）**：移除长按触发右键，改为 **300ms 单指长按进入左键按住拖拽 + 双指轻点零延迟右键**（指针与触控双模式兼容）。
 - **零死区指针直通 & 灵敏度调节**：移动端指针模式采用底层 `Listener` 4dp 防抖直通（保留初始位移，消除 18dp 竞技场死区），屏蔽 250ms 内服务端滞后旧坐标回弹，`moveMouse` 对称取整 + 80ms 同像素去重，内置 `0.5x–2.0x` 灵敏度滑块。
 - **放大不晃屏（8dp 边缘推屏）+ 缩小自动回弹（`flutter/lib/models/model.dart`）**：放大画面后鼠标在视口内自由移动画面静止，仅顶至 8dp 边缘且边缘外存在隐藏画面时平滑推屏；缩小低于适配比例松手后自动弹性恢复适配屏幕。
-- **悬浮模拟滚轮 + 智能输入法（`mobile_remote_controls.dart` & `remote_page.dart`）**：右侧新增可开关悬浮模拟鼠标滚轮胶囊条；识别远程 I-Beam 文本光标自动唤起手机系统输入法并修复退格键失效；内置跨平台系统快捷键面板（`remote_shortcuts.dart`）。
+- **悬浮模拟滚轮 + 原生语音转文字输入（`RemoteImeEditText.kt`、`mobile_remote_controls.dart`、`remote_page.dart`）**：右侧新增可开关悬浮模拟鼠标滚轮胶囊条；Android 端新增原生 `RemoteImeEditText` 通道直接拦截 `commitText` / `setComposingText` / `finishComposingText` / `deleteSurroundingText` / `sendKeyEvent`，支持手机系统输入法「语音转文字」整句自动输入电脑输入框，消除横屏全屏白框遮挡，同时保障退格/回车键稳定可用；识别远程 I-Beam 文本光标自动唤起系统输入法，并内置跨平台系统快捷键面板（`remote_shortcuts.dart`）。
+- **远控传感器自动横竖屏 & 非远控页强制锁竖屏（`MainActivity.kt`、`mobile_remote_bridge.dart`）**：进入远控自动启用 `SCREEN_ORIENTATION_SENSOR`（手机横拿自动切横屏，支持控制中心手动切换并一键恢复自动旋转）；退出远控及返回主页三层兜底同步强制锁定竖屏（平板保持自由旋转），彻底杜绝非远控界面卡在横屏。
 
 ### 4. 双端「观看模式」铁壁级禁控
 - **配置落盘修复（`src/ui_interface.rs`）**：修复 `set_peer_option` 对 `view_only` / `view-only` 写入 `PeerConfig.view_only.v`，确保从「观看模式」入口连接时握手阶段即生效。
@@ -81,7 +82,7 @@
 # 1. Flutter 手势、边缘推屏、快捷键与 I-Beam 光标单元测试
 cd flutter
 flutter pub get
-flutter test test/mobile_gestures_test.dart test/remote_shortcuts_test.dart test/cursor_ibeam_test.dart
+flutter test test/mobile_gestures_test.dart test/remote_shortcuts_test.dart test/cursor_ibeam_test.dart test/mobile_orientation_and_ime_test.dart
 
 # 2. Rust 零积压呈现闸门与壁纸同步单元测试
 cd ..
