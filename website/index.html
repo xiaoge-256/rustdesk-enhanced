@@ -1,0 +1,2900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RustDesk 低延迟增强版 — Windows &amp; Android 双端下载与自建中转配置指南</title>
+  <meta name="description" content="RustDesk 低延迟增强版官方下载站：提供 Windows x64 与 Android ARM64 双端安装包，详述相比原版 RustDesk 的功能改动，以及用户自建低延迟中转服务器的完整配置源码与 AI Agent 一键部署提示词。" />
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafd;
+      --border: #e3eaf3;
+      --border-strong: #cdd8e6;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --primary: #2b6ef6;
+      --primary-hover: #1d5be0;
+      --primary-soft: rgba(43, 110, 246, 0.1);
+      --emerald: #059669;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --code-bg: #0b1220;
+      --code-header: #111b2e;
+      --code-border: #1e2d47;
+      --code-text: #e2e8f0;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.06);
+      --shadow-primary: 0 8px 22px rgba(43, 110, 246, 0.24);
+      --font-sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+    section[id] { scroll-margin-top: 76px; }
+
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      background: rgba(15, 23, 42, 0.06);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+    pre code { background: none; padding: 0; font-size: inherit; }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      color: var(--text);
+      text-decoration: none !important;
+      letter-spacing: -0.02em;
+    }
+    .brand-tag {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .nav a {
+      color: var(--text-secondary);
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .nav a:hover { color: var(--primary); }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .version-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 56px 0 40px;
+      background:
+        radial-gradient(900px 360px at 15% -10%, rgba(43, 110, 246, 0.11), transparent 70%),
+        radial-gradient(700px 320px at 88% 0%, rgba(16, 185, 129, 0.09), transparent 68%),
+        linear-gradient(180deg, #ffffff 0%, var(--bg) 100%);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-head {
+      text-align: center;
+      max-width: 820px;
+      margin: 0 auto 38px;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+    }
+    .hero-eyebrow strong { color: var(--primary); }
+    .hero h1 {
+      font-size: clamp(28px, 4.2vw, 44px);
+      font-weight: 850;
+      line-height: 1.2;
+      letter-spacing: -0.025em;
+      margin-bottom: 14px;
+      color: var(--text);
+    }
+    .hero h1 span {
+      background: linear-gradient(135deg, #2b6ef6 0%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      font-size: 16px;
+      color: var(--text-secondary);
+      max-width: 740px;
+      margin: 0 auto;
+    }
+
+    /* Download Cards */
+    .download-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      margin-bottom: 20px;
+    }
+    .dl-card {
+      position: relative;
+      min-width: 0;
+      max-width: 100%;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .dl-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(43, 110, 246, 0.45);
+      box-shadow: 0 14px 36px rgba(43, 110, 246, 0.1);
+    }
+    .dl-card.recommended {
+      border-color: var(--primary);
+      box-shadow: 0 12px 34px rgba(43, 110, 246, 0.13);
+    }
+    .dl-rec-badge {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      display: none;
+    }
+    .dl-card.recommended .dl-rec-badge { display: inline-block; }
+
+    .dl-card-top {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .platform-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .platform-icon.win {
+      background: linear-gradient(135deg, #2b6ef6 0%, #1d4ed8 100%);
+      color: #fff;
+    }
+    .platform-icon.android {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: #fff;
+    }
+    .dl-title h2 {
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .dl-title p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .dl-meta {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+    .dl-meta-item span {
+      display: block;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .dl-meta-item strong {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+    }
+    .sha-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+      max-width: 100%;
+      background: #f1f5f9;
+      border-radius: var(--radius-sm);
+      padding: 8px 11px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .sha-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mini-btn {
+      flex-shrink: 0;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mini-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .dl-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: auto;
+    }
+    .btn-primary {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 46px;
+      border-radius: 11px;
+      background: var(--primary);
+      color: #fff !important;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none !important;
+      box-shadow: var(--shadow-primary);
+      transition: background 0.15s, transform 0.12s;
+    }
+    .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
+    .btn-primary.android-btn {
+      background: #059669;
+      box-shadow: 0 8px 22px rgba(5, 150, 105, 0.22);
+    }
+    .btn-primary.android-btn:hover { background: #047857; }
+    .btn-ghost {
+      height: 46px;
+      padding: 0 14px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .btn-ghost:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .dl-note {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dl-note.warn { color: #b45309; }
+
+    .release-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 18px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .release-bar strong { color: var(--text); }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--emerald);
+    }
+
+    /* Sections */
+    section.section {
+      padding: 64px 0;
+    }
+    section.section + section.section {
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      margin-bottom: 30px;
+    }
+    .section-kicker {
+      font-size: 12.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+    .section-head h2 {
+      font-size: clamp(22px, 3vw, 31px);
+      font-weight: 850;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .section-head p {
+      color: var(--text-secondary);
+      font-size: 15px;
+      max-width: 800px;
+    }
+
+    /* UI Visual Before/After Showcase */
+    .ui-showcase {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 28px;
+    }
+    .ui-showcase-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .ui-showcase-title h3 {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 3px;
+    }
+    .ui-showcase-title p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .ui-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ui-tab-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-soft);
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .ui-tab-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .ui-tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(43, 110, 246, 0.22);
+    }
+    .ui-pair { display: none; }
+    .ui-pair.active { display: block; }
+    .ui-pair-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      align-items: start;
+    }
+    .ui-shot-card {
+      background: var(--surface-soft);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .ui-shot-card.after {
+      border-color: rgba(43, 110, 246, 0.45);
+      background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+      box-shadow: 0 8px 24px rgba(43, 110, 246, 0.08);
+    }
+    .ui-shot-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .shot-pill {
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .shot-pill.before {
+      background: #f1f5f9;
+      color: #64748b;
+    }
+    .shot-pill.after {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .shot-zoom-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .ui-shot-media {
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #eef3f9;
+      cursor: zoom-in;
+      position: relative;
+    }
+    .ui-shot-card.after .ui-shot-media {
+      background: #eaf1fc;
+    }
+    .ui-shot-media img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      border-radius: 8px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+      transition: transform 0.18s ease;
+    }
+    .ui-shot-media:hover img { transform: scale(1.012); }
+    .ui-pair.portrait .ui-shot-media img {
+      max-height: 460px;
+      border-radius: 14px;
+      border: 3px solid #1e293b;
+    }
+    .ui-shot-cap {
+      padding: 11px 14px;
+      font-size: 12.8px;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .ui-shot-card.after .ui-shot-cap {
+      color: var(--text);
+      font-weight: 500;
+    }
+    .ui-pair-summary {
+      margin-top: 14px;
+      padding: 12px 15px;
+      border-radius: 10px;
+      background: var(--emerald-soft);
+      color: #065f46;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* Fullscreen Image Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(6px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 12px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(96vw, 1140px);
+      max-height: 82vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+      background: #fff;
+    }
+    .lightbox-cap {
+      color: #e2e8f0;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-align: center;
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    /* Filter Pills */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .filter-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-secondary);
+      padding: 7px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .filter-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Feature Diff Grid */
+    .diff-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 30px;
+    }
+    .diff-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .diff-card.hidden { display: none; }
+    .diff-badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cat-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .cat-tag.latency { background: var(--emerald-soft); color: var(--emerald); }
+    .cat-tag.mobile { background: rgba(139, 92, 246, 0.12); color: #6d28d9; }
+    .cat-tag.security { background: var(--amber-soft); color: #b45309; }
+    .scope-tag {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    .diff-card h3 {
+      font-size: 16px;
+      font-weight: 750;
+      line-height: 1.35;
+    }
+    .diff-card p {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    .vs-box {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-size: 12.2px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .vs-old { color: #94a3b8; }
+    .vs-new { color: var(--emerald); font-weight: 600; }
+
+    /* Comparison Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow-x: auto;
+      box-shadow: var(--shadow-sm);
+    }
+    table.cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      min-width: 720px;
+    }
+    .cmp-table th {
+      text-align: left;
+      padding: 14px 16px;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      color: var(--text);
+    }
+    .cmp-table td {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text-secondary);
+    }
+    .cmp-table tr:last-child td { border-bottom: none; }
+    .cmp-table td:first-child { font-weight: 700; color: var(--text); width: 190px; }
+    .cmp-table td:last-child { color: var(--text); font-weight: 500; }
+
+    /* Scope Boundary Cards */
+    .boundary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+    .boundary-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .boundary-card.builtin { border-color: #bbf7d0; background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 36%); }
+    .boundary-card.selfhost { border-color: #bfdbfe; background: linear-gradient(180deg, #eff6ff 0%, #ffffff 36%); }
+    .boundary-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .boundary-pill {
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .boundary-card.builtin .boundary-pill { background: var(--emerald-soft); color: var(--emerald); }
+    .boundary-card.selfhost .boundary-pill { background: var(--primary-soft); color: var(--primary); }
+    .boundary-card h3 { font-size: 17px; font-weight: 800; }
+    .boundary-card ul {
+      padding-left: 18px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    .boundary-card li { margin-bottom: 7px; }
+    .boundary-card li strong { color: var(--text); }
+
+    /* Architecture Diagram Card */
+    .arch-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 24px;
+    }
+    .arch-card h3 {
+      font-size: 17px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+    .arch-card .sub {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+    }
+    .arch-svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .step-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+    .step-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 15px;
+    }
+    .step-box .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+    .step-box h4 { font-size: 14.5px; font-weight: 750; margin-bottom: 5px; }
+    .step-box p { font-size: 12.8px; color: var(--text-secondary); }
+
+    /* Key Generation Tutorial Card */
+    .key-guide {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 24px;
+    }
+    .key-guide-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .key-guide-head h3 {
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .key-guide-head p {
+      font-size: 13.2px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+    }
+    .key-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: #b45309;
+      white-space: nowrap;
+    }
+    .key-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .key-item {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      min-width: 0;
+    }
+    .key-item h4 {
+      font-size: 14.5px;
+      font-weight: 800;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .key-step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .key-item ul {
+      padding-left: 17px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .key-item li { margin-bottom: 5px; }
+    .key-item li:last-child { margin-bottom: 0; }
+    .key-item strong { color: var(--text); }
+    .key-cmd-inline {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* Privacy Notice */
+    .privacy-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+      font-size: 13.5px;
+      margin-bottom: 22px;
+    }
+
+    /* Code Explorer */
+    .code-shell {
+      background: var(--code-bg);
+      border: 1px solid var(--code-border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+    }
+    .code-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 12px 14px;
+      background: var(--code-header);
+      border-bottom: 1px solid var(--code-border);
+    }
+    .code-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: #94a3b8;
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .code-tab:hover { color: #e2e8f0; background: rgba(255, 255, 255, 0.05); }
+    .code-tab.active {
+      background: rgba(43, 110, 246, 0.22);
+      border-color: rgba(96, 165, 250, 0.45);
+      color: #ffffff;
+    }
+    .code-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: rgba(255, 255, 255, 0.025);
+      border-bottom: 1px solid var(--code-border);
+      font-size: 12.5px;
+      color: #94a3b8;
+    }
+    .code-path {
+      font-family: var(--font-mono);
+      color: #93c5fd;
+      word-break: break-all;
+    }
+    .copy-code-btn {
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      padding: 6px 13px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .copy-code-btn:hover {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .code-pre {
+      margin: 0;
+      padding: 18px 20px;
+      overflow-x: auto;
+      max-height: 540px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 12.8px;
+      line-height: 1.6;
+      color: var(--code-text);
+      tab-size: 4;
+    }
+    .code-panel { display: none; }
+    .code-panel.active { display: block; }
+
+    /* Agent Prompt Studio */
+    .prompt-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-md);
+    }
+    .prompt-header {
+      padding: 18px 22px;
+      background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+      color: #fff;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .prompt-header h3 { font-size: 17px; font-weight: 800; }
+    .prompt-header p { font-size: 13px; color: #cbd5e1; margin-top: 2px; }
+    .prompt-mode-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .prompt-mode-btn {
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .prompt-mode-btn.active {
+      background: #2b6ef6;
+      border-color: #60a5fa;
+      color: #fff;
+    }
+    .prompt-actions-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 22px;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .prompt-copy-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow-primary);
+      transition: background 0.15s;
+    }
+    .prompt-copy-cta:hover { background: var(--primary-hover); }
+    .prompt-textarea {
+      width: 100%;
+      min-height: 420px;
+      padding: 20px 22px;
+      border: none;
+      outline: none;
+      resize: vertical;
+      background: #0b1220;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 12.8px;
+      line-height: 1.65;
+    }
+
+    /* Timeline */
+    .timeline {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .ver-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .ver-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .ver-num {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .ver-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+    .ver-card ul {
+      padding-left: 18px;
+      font-size: 13.2px;
+      color: var(--text-secondary);
+    }
+    .ver-card li { margin-bottom: 4px; }
+
+    /* Footer */
+    footer {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 32px 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 26px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 999;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Mobile Quick Nav Strip (Fits 100% in 1 row on 360px+ phones, zero overflow) */
+    .mobile-subnav {
+      display: none;
+      border-top: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.96);
+    }
+    .mobile-subnav-inner {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      padding: 8px 12px;
+      max-width: 100%;
+    }
+    .mobile-subnav a {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      padding: 6px 4px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+      color: var(--text-secondary);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      transition: all 0.15s;
+    }
+    .mobile-subnav a.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Mobile Vertical Architecture Flow */
+    .arch-mobile-flow { display: none; }
+    .mflow-node {
+      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      overflow: hidden;
+    }
+    .mflow-node.highlight {
+      border-color: #34d399;
+      background: #ecfdf5;
+    }
+    .mflow-head {
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #fff;
+      background: #334155;
+    }
+    .mflow-node.highlight .mflow-head { background: #059669; }
+    .mflow-node.blue .mflow-head { background: #2b6ef6; }
+    .mflow-body {
+      padding: 12px 14px;
+      font-size: 12.8px;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .mflow-node.highlight .mflow-body { color: #065f46; }
+    .mflow-body strong { color: var(--text); }
+    .mflow-node.highlight .mflow-body strong { color: #064e3b; }
+    .mflow-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 0;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+    .mflow-arrow.green { color: var(--emerald); }
+
+    @media (max-width: 960px) {
+      section[id] { scroll-margin-top: 108px; }
+      .nav { display: none; }
+      .mobile-subnav { display: block; }
+      .download-grid, .boundary-grid, .key-grid { grid-template-columns: minmax(0, 1fr); }
+      .dl-card.recommended { order: -1; }
+      .diff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .step-grid { grid-template-columns: minmax(0, 1fr); }
+      .timeline { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 720px) {
+      .arch-svg-wrap { display: none; }
+      .arch-mobile-flow { display: block; }
+      .ui-pair.landscape .ui-pair-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .ui-pair.portrait .ui-pair-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .ui-pair.portrait .ui-shot-bar { padding: 7px 8px; }
+      .ui-pair.portrait .shot-zoom-hint { display: none; }
+      .ui-pair.portrait .ui-shot-media { padding: 8px; }
+      .ui-pair.portrait .ui-shot-media img { max-height: 310px; border-width: 2px; border-radius: 10px; }
+      .ui-pair.portrait .ui-shot-cap { padding: 8px 9px; font-size: 11.5px; line-height: 1.45; }
+
+      /* Mobile Card-Style Comparison Table (Zero Horizontal Scroll) */
+      .table-wrap {
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        overflow: visible;
+      }
+      table.cmp-table,
+      .cmp-table tbody,
+      .cmp-table tr,
+      .cmp-table td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+      }
+      .cmp-table thead { display: none; }
+      .cmp-table tr {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 14px 15px;
+        margin-bottom: 12px;
+        box-shadow: var(--shadow-sm);
+      }
+      .cmp-table tr:last-child { margin-bottom: 0; }
+      .cmp-table td {
+        padding: 6px 0;
+        border-bottom: none;
+        font-size: 13px;
+      }
+      .cmp-table td:first-child {
+        width: 100%;
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--text);
+        padding: 0 0 8px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      .cmp-table td[data-label]::before {
+        content: attr(data-label);
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 5px;
+        margin-right: 7px;
+        vertical-align: 1px;
+      }
+      .cmp-table td.col-old::before {
+        background: #f1f5f9;
+        color: #64748b;
+      }
+      .cmp-table td.col-new {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .cmp-table td.col-new::before {
+        background: var(--emerald-soft);
+        color: var(--emerald);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .container { padding: 0 14px; }
+      .topbar-inner { height: 54px; gap: 8px; }
+      .brand { font-size: 16.5px; gap: 8px; }
+      .brand svg { width: 24px; height: 24px; }
+      .brand-tag { display: none; }
+      .version-pill { padding: 4px 10px; font-size: 11.5px; }
+
+      .hero { padding: 26px 0 24px; }
+      .hero-head { margin-bottom: 22px; text-align: left; }
+      .hero-eyebrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        border-radius: 0;
+        margin-bottom: 12px;
+        font-size: 11.5px;
+      }
+      .hero-eyebrow .eyebrow-dot { display: none; }
+      .hero-eyebrow > span:not(.eyebrow-dot),
+      .hero-eyebrow > strong {
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-sm);
+      }
+      .hero h1 { font-size: 25px; line-height: 1.25; margin-bottom: 10px; }
+      .hero p { font-size: 14px; line-height: 1.65; }
+
+      .download-grid { gap: 16px; margin-bottom: 14px; }
+      .dl-card { padding: 18px 16px; gap: 13px; border-radius: 15px; }
+      .dl-rec-badge { top: 12px; right: 12px; font-size: 10.5px; padding: 2px 8px; }
+      .platform-icon { width: 44px; height: 44px; border-radius: 12px; }
+      .platform-icon svg { width: 22px; height: 22px; }
+      .dl-title h2 { font-size: 17.5px; }
+      .dl-title p { font-size: 12px; }
+      .dl-meta {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding: 10px 10px;
+      }
+      .dl-meta-item span { font-size: 10.5px; }
+      .dl-meta-item strong { font-size: 12.2px; }
+      .sha-row { padding: 7px 9px; font-size: 11px; }
+      .dl-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+      .btn-primary { height: 48px; font-size: 15px; }
+      .btn-ghost { width: 100%; height: 42px; }
+      .release-bar { padding: 12px 14px; font-size: 12.2px; gap: 6px; }
+
+      section.section { padding: 38px 0; }
+      .section-head { margin-bottom: 20px; }
+      .section-head h2 { font-size: 21px; line-height: 1.3; }
+      .section-head p { font-size: 13.8px; }
+
+      .filter-row {
+        flex-wrap: wrap;
+        overflow-x: visible;
+        padding-bottom: 0;
+        margin-bottom: 16px;
+        gap: 7px;
+      }
+      .filter-btn { flex-shrink: 0; font-size: 12px; padding: 6px 11px; }
+
+      .ui-showcase { padding: 15px 12px; border-radius: 14px; margin-bottom: 20px; }
+      .ui-showcase-head { margin-bottom: 14px; gap: 10px; }
+      .ui-showcase-title h3 { font-size: 16px; }
+      .ui-showcase-title p { font-size: 12px; }
+      .ui-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 6px; }
+      .ui-tab-btn { padding: 7px 4px; font-size: 11.8px; text-align: center; white-space: nowrap; }
+      .ui-shot-bar { padding: 8px 10px; }
+      .shot-pill { font-size: 10.5px; padding: 2px 7px; }
+      .ui-shot-media { padding: 10px; }
+      .ui-shot-cap { padding: 9px 10px; font-size: 12px; }
+      .ui-pair-summary { padding: 10px 12px; font-size: 12px; }
+
+      .diff-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 20px; }
+      .diff-card { padding: 16px; }
+      .diff-card h3 { font-size: 15px; }
+      .diff-card p { font-size: 13px; }
+
+      .boundary-card { padding: 16px; border-radius: 14px; }
+      .boundary-head { flex-wrap: wrap; gap: 6px; }
+      .boundary-card h3 { font-size: 15.5px; }
+      .boundary-card ul { font-size: 13px; }
+      .privacy-banner { padding: 12px 14px; font-size: 12.5px; }
+
+      .arch-card { padding: 16px; border-radius: 14px; }
+      .arch-card h3 { font-size: 15.5px; }
+      .arch-card .sub { font-size: 12.8px; margin-bottom: 14px; }
+
+      .key-guide { padding: 16px 14px; border-radius: 14px; margin-bottom: 18px; }
+      .key-guide-head h3 { font-size: 16px; }
+      .key-guide-head p { font-size: 12.5px; }
+      .key-item { padding: 13px; }
+      .key-item h4 { font-size: 13.8px; }
+      .key-item ul { font-size: 12.4px; }
+      .key-cmd-inline { font-size: 11px; padding: 7px 9px; }
+
+      .code-shell { border-radius: 14px; }
+      .code-tabs {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+        overflow-x: visible;
+        padding: 10px 12px;
+      }
+      .code-tab {
+        width: 100%;
+        text-align: left;
+        font-size: 12px;
+        padding: 8px 11px;
+        white-space: normal;
+        line-height: 1.4;
+      }
+      .code-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      .copy-code-btn { width: 100%; text-align: center; padding: 8px 12px; }
+      .code-pre {
+        padding: 14px 12px;
+        font-size: 11.6px;
+        max-height: 360px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .prompt-card { border-radius: 14px; }
+      .prompt-header { padding: 16px; gap: 12px; }
+      .prompt-header h3 { font-size: 16px; }
+      .prompt-header p { font-size: 12.5px; }
+      .prompt-mode-group { width: 100%; flex-direction: column; }
+      .prompt-mode-btn { width: 100%; text-align: center; padding: 9px 12px; font-size: 12.5px; }
+      .prompt-actions-bar { padding: 12px 16px; font-size: 12.5px; }
+      .prompt-copy-cta { width: 100%; justify-content: center; height: 46px; font-size: 14px; }
+      .prompt-textarea { min-height: 320px; padding: 14px; font-size: 11.8px; }
+
+      .ver-card { padding: 15px 16px; }
+      footer { padding: 24px 0 calc(24px + env(safe-area-inset-bottom, 0px)); font-size: 12.2px; }
+      .toast {
+        max-width: calc(100vw - 28px);
+        text-align: center;
+        font-size: 12.8px;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#download">
+        <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="24" stroke="#2B6EF6" stroke-width="7" stroke-dasharray="106 46" stroke-linecap="round" transform="rotate(-35 32 32)" />
+          <circle cx="32" cy="32" r="24" stroke="#0EA5E9" stroke-width="7" stroke-dasharray="38 114" stroke-linecap="round" transform="rotate(140 32 32)" />
+        </svg>
+        <span>RustDesk</span>
+        <span class="brand-tag">低延迟增强版</span>
+      </a>
+
+      <nav class="nav" aria-label="主导航">
+        <a href="#download">双端下载</a>
+        <a href="#differences">客户端改动对比</a>
+        <a href="#server-setup">自建中转配置</a>
+        <a href="#agent-prompt">Agent 部署提示词</a>
+        <a href="#changelog">版本记录</a>
+      </nav>
+
+      <div class="version-pill" id="topVersionPill">
+        <span class="version-dot"></span>
+        <span id="topVersionText">v1.5.13 线上最新</span>
+      </div>
+    </div>
+    <nav class="mobile-subnav" aria-label="手机端快速导航">
+      <div class="mobile-subnav-inner">
+        <a href="#download" class="active">双端下载</a>
+        <a href="#differences">改动对比</a>
+        <a href="#server-setup">自建中转</a>
+        <a href="#agent-prompt">提示词</a>
+        <a href="#changelog">版本</a>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Hero + Dual Downloads -->
+  <section class="hero" id="download">
+    <div class="container">
+      <div class="hero-head">
+        <div class="hero-eyebrow">
+          <span>开源 RustDesk 增强</span>
+          <span class="eyebrow-dot">·</span>
+          <strong>客户端开箱即用</strong>
+          <span class="eyebrow-dot">·</span>
+          <span>支持自建低延迟中转</span>
+        </div>
+        <h1>开源远程控制，升级<span>零积压低延迟</span>双端体验</h1>
+        <p>
+          100% 纯正 RustDesk 品牌、零会员限制与付费墙。客户端已内置双端极简界面、零积压低延迟渲染、真实壁纸展示、移动端极简触控手势/模拟滚轮及铁壁「观看模式」；搭配下方自建低延迟中转服务器配置，即可解锁稳定 60fps 极速远控。
+        </p>
+      </div>
+
+      <div class="download-grid">
+        <!-- Windows Card -->
+        <article class="dl-card" id="cardWindows">
+          <span class="dl-rec-badge">推荐当前系统</span>
+          <div class="dl-card-top">
+            <div class="platform-icon win" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.25L21 2.9V11.5H11.5V4.25ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.1L11.5 19.75V12.5Z"/>
+              </svg>
+            </div>
+            <div class="dl-title">
+              <h2>Windows 桌面端</h2>
+              <p>适用于 Windows 10 / 11 (64 位 x86_64)</p>
+            </div>
+          </div>
+
+          <div class="dl-meta">
+            <div class="dl-meta-item">
+              <span>当前版本</span>
+              <strong id="winVersion">v1.5.13</strong>
+            </div>
+            <div class="dl-meta-item">
+              <span>安装包大小</span>
+              <strong id="winSize">24.4 MB</strong>
+            </div>
+            <div class="dl-meta-item">
+              <span>安装包格式</span>
+              <strong>EXE 安装/便携一体</strong>
+            </div>
+          </div>
+
+          <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
+            <span class="sha-text">SHA-256: <span id="winSha">284cd0fcc5b2335c293178d10a498284ade61146cc7536b82350e9c1564039c4</span></span>
+            <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
+          </div>
+
+          <div class="dl-actions">
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.13/rustdesk-1.5.13-x64-install.exe" download>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>立即下载 Windows 版</span>
+            </a>
+            <button class="btn-ghost" type="button" onclick="copyDownloadLink('winDownloadBtn', 'Windows 下载直链')">复制直链</button>
+          </div>
+
+          <div class="dl-note">
+            <span>✓</span>
+            <span>开箱即用：已内置低延迟零积压渲染、本机壁纸直读、观看模式禁控与软件内检查更新。</span>
+          </div>
+        </article>
+
+        <!-- Android Card -->
+        <article class="dl-card" id="cardAndroid">
+          <span class="dl-rec-badge">推荐当前系统</span>
+          <div class="dl-card-top">
+            <div class="platform-icon android" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.463 11.463 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/>
+              </svg>
+            </div>
+            <div class="dl-title">
+              <h2>Android 移动端</h2>
+              <p>适用于 Android 6.0+ (ARM64-v8a 架构)</p>
+            </div>
+          </div>
+
+          <div class="dl-meta">
+            <div class="dl-meta-item">
+              <span>当前版本</span>
+              <strong id="apkVersion">v1.5.13</strong>
+            </div>
+            <div class="dl-meta-item">
+              <span>安装包大小</span>
+              <strong id="apkSize">28.7 MB</strong>
+            </div>
+            <div class="dl-meta-item">
+              <span>构建架构</span>
+              <strong>arm64-v8a APK</strong>
+            </div>
+          </div>
+
+          <div class="sha-row" title="Android APK SHA-256 校验值">
+            <span class="sha-text">SHA-256: <span id="apkSha">7c57e51a76337406548c488a141b736518bb64e77c42f076db399ed383c9bef7</span></span>
+            <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
+          </div>
+
+          <div class="dl-actions">
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.13/rustdesk-1.5.13-arm64.apk" download>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>立即下载 Android 版</span>
+            </a>
+            <button class="btn-ghost" type="button" onclick="copyDownloadLink('apkDownloadBtn', 'Android 下载直链')">复制直链</button>
+          </div>
+
+          <div class="dl-note warn">
+            <span>ℹ</span>
+            <span>提示：当前 APK 使用本地测试签名；首次从官方原版切换请先卸载原版，同系列增强版支持应用内直接覆盖升级。</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="release-bar">
+        <div class="status-chip" id="liveMetaStatus">
+          <span class="version-dot"></span>
+          <span>正在同步线上最新发版清单…</span>
+        </div>
+        <div>
+          最近发布时间：<strong id="publishedAt">2026-12-25</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Feature Diff vs Upstream RustDesk -->
+  <section class="section" id="differences">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">Built-in Enhancements vs Upstream RustDesk</div>
+        <h2>相比官方原版 RustDesk，现版本客户端改动了哪些功能？</h2>
+        <p>
+          以下 <strong>12 项核心增强均已内置在上方双端安装包中</strong>，下载安装即可直接体验，无需您手动修改客户端代码。
+        </p>
+      </div>
+
+      <!-- Visual Before vs After UI Comparison Gallery -->
+      <div class="ui-showcase" id="ui-compare">
+        <div class="ui-showcase-head">
+          <div class="ui-showcase-title">
+            <h3>官方原版 vs 现版本 UI 实拍对比</h3>
+            <p>点击任意对比图可全屏放大查看细节（示例主机名与设备 ID 已脱敏）</p>
+          </div>
+          <div class="ui-tabs" role="tablist" aria-label="UI 对比平台切换">
+            <button class="ui-tab-btn active" type="button" data-ui-tab="win">Windows 桌面</button>
+            <button class="ui-tab-btn" type="button" data-ui-tab="android-home">Android 主页</button>
+            <button class="ui-tab-btn" type="button" data-ui-tab="android-ctrl">Android 操控</button>
+          </div>
+        </div>
+
+        <!-- Pair 1: Windows Desktop -->
+        <div class="ui-pair landscape active" id="ui-pair-win">
+          <div class="ui-pair-grid">
+            <figure class="ui-shot-card">
+              <div class="ui-shot-bar">
+                <span class="shot-pill before">官方原版 RustDesk</span>
+                <span class="shot-zoom-hint">点击查看大图</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-win-before.jpg', '官方原版 RustDesk — Windows 桌面端主界面')">
+                <img src="assets/ui-win-before.jpg" alt="官方原版 RustDesk Windows 桌面端主界面" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                原版：左灰栏直出 ID/密码，右侧以纯色方块图标罗列历史设备，缺少视觉区分与快捷模式入口。
+              </figcaption>
+            </figure>
+
+            <figure class="ui-shot-card after">
+              <div class="ui-shot-bar">
+                <span class="shot-pill after">现版本 v1.5.13 增强版</span>
+                <span class="shot-zoom-hint">点击查看大图</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-win-after.jpg', '现版本 v1.5.13 — Windows 桌面端冰川白 UI 与真实壁纸')">
+                <img src="assets/ui-win-after.jpg" alt="现版本 v1.5.13 Windows 桌面端主界面与真实壁纸" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                现版：冰川白极简双栏，左侧自动去重，右侧大卡片直读本机真实桌面壁纸 + 低延迟状态胶囊 + 底部 5 项快捷能力条。
+              </figcaption>
+            </figure>
+          </div>
+          <div class="ui-pair-summary">
+            视觉与效率跃升：一眼辨识设备真实桌面壁纸，一键直达「文件传输 / 观看模式 / 终端 / 端口映射」，并常驻「低延迟加速已开」实时状态。
+          </div>
+        </div>
+
+        <!-- Pair 2: Android Home -->
+        <div class="ui-pair portrait" id="ui-pair-android-home">
+          <div class="ui-pair-grid">
+            <figure class="ui-shot-card">
+              <div class="ui-shot-bar">
+                <span class="shot-pill before">官方原版 RustDesk</span>
+                <span class="shot-zoom-hint">点击放大</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-android-home-before.jpg', '官方原版 RustDesk — Android 主界面')">
+                <img src="assets/ui-android-home-before.jpg" alt="官方原版 RustDesk Android 主界面" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                原版：传统蓝顶栏 + 单行纯色小图标列表，无法直观区分设备在线状态与对应电脑。
+              </figcaption>
+            </figure>
+
+            <figure class="ui-shot-card after">
+              <div class="ui-shot-bar">
+                <span class="shot-pill after">现版本 v1.5.13</span>
+                <span class="shot-zoom-hint">点击放大</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-android-home-after.jpg', '现版本 v1.5.13 — Android 三栏主界面与真实电脑壁纸大卡')">
+                <img src="assets/ui-android-home-after.jpg" alt="现版本 v1.5.13 Android 主界面与真实电脑壁纸封面" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                现版：极简三栏（我的设备 / 远程协助 / 我的），自动按在线/离线分组，大白卡实时展示电脑真实壁纸。
+              </figcaption>
+            </figure>
+          </div>
+          <div class="ui-pair-summary">
+            移动端体验跃升：重构为高可读性封面大白卡 + 暗黑「● 在线」胶囊与平台标识，离线设备自动灰阶区分，操作路径更短。
+          </div>
+        </div>
+
+        <!-- Pair 3: Android Remote Control -->
+        <div class="ui-pair portrait" id="ui-pair-android-ctrl">
+          <div class="ui-pair-grid">
+            <figure class="ui-shot-card">
+              <div class="ui-shot-bar">
+                <span class="shot-pill before">官方原版 RustDesk</span>
+                <span class="shot-zoom-hint">点击放大</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-android-control-before.jpg', '官方原版 RustDesk — Android 操控手势与模式切换')">
+                <img src="assets/ui-android-control-before.jpg" alt="官方原版 RustDesk Android 操控界面" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                原版：长按触发右键易误触、三指滑滚轮不易单手操作，缺少指针灵敏度与快捷开关抽屉。
+              </figcaption>
+            </figure>
+
+            <figure class="ui-shot-card after">
+              <div class="ui-shot-bar">
+                <span class="shot-pill after">现版本 v1.5.13</span>
+                <span class="shot-zoom-hint">点击放大</span>
+              </div>
+              <div class="ui-shot-media" onclick="openLightbox('assets/ui-android-control-after.jpg', '现版本 v1.5.13 — Android 暗黑侧滑控制中心与完整操控调节')">
+                <img src="assets/ui-android-control-after.jpg" alt="现版本 v1.5.13 Android 暗黑侧滑控制中心" loading="lazy" />
+              </div>
+              <figcaption class="ui-shot-cap">
+                现版：暗黑暗黑侧滑控制中心，集成「仅观看」防误控、触控/指针双切、鼠标按键与滚轮开关、0.5x–2.0x 指针灵敏度与系统快捷栏。
+              </figcaption>
+            </figure>
+          </div>
+          <div class="ui-pair-summary">
+            操控手感跃升：改为 300ms 长按左键拖拽 + 双指零延迟右键 + 右侧悬浮模拟滚轮胶囊 + 8dp 边缘推屏不晃屏，观看模式实测零误控。
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-row" role="tablist" aria-label="改动分类筛选">
+        <button class="filter-btn active" type="button" data-filter="all">全部改动 (12)</button>
+        <button class="filter-btn" type="button" data-filter="ui">界面与壁纸 (3)</button>
+        <button class="filter-btn" type="button" data-filter="latency">低延迟核心 (3)</button>
+        <button class="filter-btn" type="button" data-filter="mobile">移动端操控 (4)</button>
+        <button class="filter-btn" type="button" data-filter="security">观看模式与更新 (2)</button>
+      </div>
+
+      <div class="diff-grid" id="diffGrid">
+        <!-- 1 -->
+        <div class="diff-card" data-cat="ui">
+          <div class="diff-badge-row">
+            <span class="cat-tag">界面与壁纸</span>
+            <span class="scope-tag">Windows + Android</span>
+          </div>
+          <h3>双端极简冰川白 UI 重构</h3>
+          <p>桌面端重构为左侧设备树 + 右侧主预览卡 + 底部 5 功能条（文件传输/观看模式/终端/端口映射）；移动端重构为「我的设备 / 远程协助 / 我的」三栏结构与双栏封面大白卡。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：传统多标签页密集表单布局，手机端列表较紧凑</span>
+            <span class="vs-new">现版：高可读性卡片式信息层级，100% 纯正 RustDesk 品牌无广告</span>
+          </div>
+        </div>
+
+        <!-- 2 -->
+        <div class="diff-card" data-cat="ui">
+          <div class="diff-badge-row">
+            <span class="cat-tag">界面与壁纸</span>
+            <span class="scope-tag">Windows + Android</span>
+          </div>
+          <h3>电脑真实桌面壁纸直读与跨端展示</h3>
+          <p>Windows 桌面端零延迟直读系统实际渲染壁纸（兼容聚焦/自定义/幻灯片）并每 15 秒感知壁纸变更；移动端支持按匿名摘要增量拉取电脑封面壁纸，离线自动灰阶呈现。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：设备卡片仅显示单色占位图标，无法一眼辨识电脑</span>
+            <span class="vs-new">现版：双端设备封面真实呈现电脑壁纸，离线自动灰阶区分</span>
+          </div>
+        </div>
+
+        <!-- 3 -->
+        <div class="diff-card" data-cat="ui">
+          <div class="diff-badge-row">
+            <span class="cat-tag">界面与壁纸</span>
+            <span class="scope-tag">Windows + Android</span>
+          </div>
+          <h3>实时在线状态分组与侧边栏自动去重</h3>
+          <p>接入定时在线状态探测，自动按「在线设备 / 离线设备」折叠分组并展示暗黑在线胶囊与平台图标；桌面侧边栏自动过滤与本机 ID 重复的条目。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：历史记录可能与本机重复，在线状态区分不直观</span>
+            <span class="vs-new">现版：本机唯一置顶，可控设备实时分组一目了然</span>
+          </div>
+        </div>
+
+        <!-- 4 -->
+        <div class="diff-card" data-cat="latency">
+          <div class="diff-badge-row">
+            <span class="cat-tag latency">低延迟核心</span>
+            <span class="scope-tag">双端已内置</span>
+          </div>
+          <h3>零积压呈现闸门（不花屏快追帧）</h3>
+          <p>客户端解码线程持续解码所有参考帧保证画质不断裂，但当解码队列中已有更新帧时自动跳过陈旧中间帧的上屏上传，同时保底 16ms（~60fps）不卡死。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：网络抖动后逐帧渲染积压帧，导致延迟越滚越大</span>
+            <span class="vs-new">现版：抖动后瞬间追平最新帧，消除“操作滞后半秒”的粘滞感</span>
+          </div>
+        </div>
+
+        <!-- 5 -->
+        <div class="diff-card" data-cat="latency">
+          <div class="diff-badge-row">
+            <span class="cat-tag latency">低延迟核心</span>
+            <span class="scope-tag">配合自建中转解锁 60fps</span>
+          </div>
+          <h3>IDR 关键帧即时清队 &amp; 60fps 智能协商</h3>
+          <p>低延迟模式默认开启：收到新关键帧立即清空积压旧帧，队列容忍收紧至 4 帧、刷新冷却缩至 3 秒；连入自建中转服务器或 P2P 直连时自动协商 60fps 高帧率。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：10 秒刷新冷却，公共中继下帧率与排队偏保守</span>
+            <span class="vs-new">现版：3 秒快恢复 + 自建服务器自动释放 60fps 体验</span>
+          </div>
+        </div>
+
+        <!-- 6 -->
+        <div class="diff-card" data-cat="latency">
+          <div class="diff-badge-row">
+            <span class="cat-tag latency">低延迟核心</span>
+            <span class="scope-tag">双端通用</span>
+          </div>
+          <h3>跨平台系统快捷键原生组合发送</h3>
+          <p>按受控端系统自动映射 Alt+Tab / Win+D / Ctrl+Shift+Esc / Cmd 快捷键，采用显式按下→触发→逆序释放序列，不污染物理键盘或触控修饰键状态。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：手机端缺少快捷系统组合键面板，部分组合键易卡修饰键</span>
+            <span class="vs-new">现版：内置快捷操作栏与完整键序状态清理，切换窗口顺滑可靠</span>
+          </div>
+        </div>
+
+        <!-- 7 -->
+        <div class="diff-card" data-cat="mobile">
+          <div class="diff-badge-row">
+            <span class="cat-tag mobile">移动端操控</span>
+            <span class="scope-tag">Android</span>
+          </div>
+          <h3>重构手势：300ms 长按左键拖拽 + 双指零延迟右键</h3>
+          <p>彻底移除原版“长按触发鼠标右键”的误触逻辑：单指长按 300ms 进入左键按住拖拽（选文字/拖窗口），双指同时轻点零延迟触发右键菜单。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：长按弹出右键，选中文本和拖动窗口极不顺手</span>
+            <span class="vs-new">现版：长按拖拽 + 双指右键，指针与触控双模式全兼容</span>
+          </div>
+        </div>
+
+        <!-- 8 -->
+        <div class="diff-card" data-cat="mobile">
+          <div class="diff-badge-row">
+            <span class="cat-tag mobile">移动端操控</span>
+            <span class="scope-tag">Android</span>
+          </div>
+          <h3>指针零死区直通 + 灵敏度调节 + 防旧坐标回弹</h3>
+          <p>移动端指针模式绕过 18dp 手势竞技场死区，4dp 防抖直通且保留初始位移；屏蔽 250ms 内服务端滞后旧坐标回弹，支持控制中心 0.5x–2.0x 灵敏度实时调节。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：微小移动发粘、偶发时快时慢或光标往回跳</span>
+            <span class="vs-new">现版：跟手度线性一致，微调点选小按钮精准不飘移</span>
+          </div>
+        </div>
+
+        <!-- 9 -->
+        <div class="diff-card" data-cat="mobile">
+          <div class="diff-badge-row">
+            <span class="cat-tag mobile">移动端操控</span>
+            <span class="scope-tag">Android</span>
+          </div>
+          <h3>放大不晃屏（8dp 边缘推屏）+ 缩小自动适配回弹</h3>
+          <p>放大桌面后在视口内移动鼠标画面保持完全静止，仅当光标推至屏幕 8dp 边缘且边缘外存在隐藏画面时才平滑推屏；双指缩小低于满屏比例后自动弹性吸附回适配屏幕大小。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：放大后移鼠标画面跟着晃动，缩太小后不会自动复位</span>
+            <span class="vs-new">现版：视口稳如磐石、边缘推屏丝滑、缩小自动归位</span>
+          </div>
+        </div>
+
+        <!-- 10 -->
+        <div class="diff-card" data-cat="mobile">
+          <div class="diff-badge-row">
+            <span class="cat-tag mobile">移动端操控</span>
+            <span class="scope-tag">Android</span>
+          </div>
+          <h3>悬浮模拟鼠标滚轮 + 智能唤起系统输入法 &amp; 退格修复</h3>
+          <p>右侧新增可开关悬浮「模拟鼠标滚轮胶囊条」（支持长按连滚与按住上下滑动）；点击远程输入框自动识别 I-Beam 文本光标唤起系统输入法，并彻底修复手机端退格键失效问题。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：单手滚动网页困难、点击输入框需手动点键盘、退格异常</span>
+            <span class="vs-new">现版：单指滑轮胶囊 + 自动弹系统输入法 + 退格键 100% 可用</span>
+          </div>
+        </div>
+
+        <!-- 11 -->
+        <div class="diff-card" data-cat="security">
+          <div class="diff-badge-row">
+            <span class="cat-tag security">观看模式与更新</span>
+            <span class="scope-tag">Windows + Android</span>
+          </div>
+          <h3>双端「观看模式」铁壁级防误控</h3>
+          <p>会话核心层与手势输入层双重硬拦截一切键鼠操控指令；观看模式下保留本地双指缩放与单指拖动画布，隐藏悬浮鼠标按键并在顶部显示可点击切换的「仅观看模式（禁止控制）」胶囊。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版/早期：部分触控入口存在穿透可能，观看模式仍易误触</span>
+            <span class="vs-new">现版：实机实测点击/滑动被控端光标位移 dX=0, dY=0</span>
+          </div>
+        </div>
+
+        <!-- 12 -->
+        <div class="diff-card" data-cat="security">
+          <div class="diff-badge-row">
+            <span class="cat-tag security">观看模式与更新</span>
+            <span class="scope-tag">Windows + Android</span>
+          </div>
+          <h3>Ed25519 签名校验的应用内热更新</h3>
+          <p>客户端内置 Ed25519 数字签名与 SHA-256 摘要校验，Windows 与 Android 均可在软件内直接检测并升级至最新增强版，无需反复手动找链接。</p>
+          <div class="vs-box">
+            <span class="vs-old">原版：依赖 GitHub Releases，国内网络常超时</span>
+            <span class="vs-new">现版：HTTPS 高速直连 + 签名防篡改验真</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary Comparison Table -->
+      <div class="table-wrap">
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th>功能维度</th>
+              <th>官方原版 RustDesk</th>
+              <th>当前低延迟增强版（下载即内置）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>界面与品牌</td>
+              <td class="col-old" data-label="官方原版">传统工具栏式多标签界面，设备列表无封面图</td>
+              <td class="col-new" data-label="增强版">冰川白双栏桌面 + 三栏移动端大封面卡，100% 纯正 RustDesk 品牌，零 VIP 限制</td>
+            </tr>
+            <tr>
+              <td>电脑壁纸展示</td>
+              <td class="col-old" data-label="官方原版">仅显示静态系统图标占位</td>
+              <td class="col-new" data-label="增强版">Windows 本机直读 + 跨端壁纸封面展示，离线自动灰阶</td>
+            </tr>
+            <tr>
+              <td>低延迟渲染流水线</td>
+              <td class="col-old" data-label="官方原版">无呈现跳帧闸门，10s 队列刷新冷却，默认保守帧率</td>
+              <td class="col-new" data-label="增强版">零积压呈现闸门 + IDR 关键帧清队 + 4 帧阈值/3s 快刷 + 自建服自动 60fps</td>
+            </tr>
+            <tr>
+              <td>移动端手势逻辑</td>
+              <td class="col-old" data-label="官方原版">长按触发右键；18dp 竞技场死区；放大移动鼠标晃屏</td>
+              <td class="col-new" data-label="增强版">长按 300ms 左键拖拽 + 双指零延迟右键；4dp 底层直通 + 0.5x~2.0x 灵敏度；8dp 边缘推屏不晃屏</td>
+            </tr>
+            <tr>
+              <td>滚轮与文字输入</td>
+              <td class="col-old" data-label="官方原版">三指滑动滚轮不易单手操作；输入法需手动调起</td>
+              <td class="col-new" data-label="增强版">右侧悬浮模拟鼠标滚轮胶囊条；I-Beam 光标自动唤起系统输入法 + 退格键彻底修复</td>
+            </tr>
+            <tr>
+              <td>观看模式防误控</td>
+              <td class="col-old" data-label="官方原版">仅依赖部分 UI 层禁用，触控入口存在穿透可能</td>
+              <td class="col-new" data-label="增强版">核心层 + UI 手势层双重硬拦截，顶部常驻「仅观看模式（禁止控制）」可点击切换</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Self-Hosted Low-Latency Server Setup & Sanitized Config/Source -->
+  <section class="section" id="server-setup">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">Self-Hosted Low-Latency Relay Setup</div>
+        <h2>需要您自行在中转服务器上配置什么？（含脱敏配置与源码）</h2>
+        <p>
+          客户端能力已经全部内置在安装包中，您<strong>不需要修改或重新编译客户端</strong>。为了让双端彻底摆脱公共中继拥堵并自动解锁客户端内置的 <strong>60fps 低延迟通道</strong>，只需在您自己的 Linux 云服务器上完成以下中转配置即可。
+        </p>
+      </div>
+
+      <!-- Clear Responsibility Boundary -->
+      <div class="boundary-grid">
+        <div class="boundary-card builtin">
+          <div class="boundary-head">
+            <span class="boundary-pill">客户端已内置 · 无需配置</span>
+            <h3>下载安装包即可直接生效</h3>
+          </div>
+          <ul>
+            <li><strong>零积压帧流水线：</strong>关键帧清队、4 帧快刷、参考帧必解 + 陈旧帧跳显。</li>
+            <li><strong>移动端全套手势：</strong>长按左键拖拽、双指右键、模拟滚轮、4dp 指针直通、8dp 边缘推屏不晃屏、I-Beam 自动输入法与退格修复。</li>
+            <li><strong>双端 UI 与防误控：</strong>冰川白极简界面、Windows 本机壁纸直读、观看模式双重硬拦截、软件内热更新。</li>
+          </ul>
+        </div>
+
+        <div class="boundary-card selfhost">
+          <div class="boundary-head">
+            <span class="boundary-pill">需用户自建 · 5 分钟完成</span>
+            <h3>需要在您自己的中转服务器上配置</h3>
+          </div>
+          <ul>
+            <li><strong>必配 · 自建低延迟中继（<code>hbbs</code> + <code>hbbr</code>）：</strong>部署私有信令与中继节点，开放 <code>UDP 21116</code> 打洞与 <code>TCP 21115-21119</code>，并在双端客户端「设置 → 网络」填入您的服务器地址与 Key（自动解锁 60fps）。</li>
+            <li><strong>必配 · Linux 内核低延迟网络调优：</strong>开启 <code>BBR + fq</code> 拥塞控制与 <code>16MB</code> UDP/TCP 缓冲，大幅降低弱网与高码率下的排队抖动。</li>
+            <li><strong>可选 · 私有化壁纸同步微服务：</strong>若团队希望独立托管跨端壁纸封面，可按下方脱敏 <code>server.py</code> + Nginx 模板自建。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="privacy-banner">
+        <span style="font-size:18px;line-height:1;">🛡</span>
+        <div>
+          <strong>脱敏说明：</strong>下方所有服务器脚本、Docker 编排、Nginx 路由与 AI Agent 提示词均已做严格脱敏，不包含任何站长个人服务器 IP、域名或密钥，全部使用 <code>&lt;YOUR_SERVER_IP_OR_DOMAIN&gt;</code>、<code>&lt;YOUR_DOMAIN&gt;</code>、<code>&lt;YOUR_HMAC_SECRET&gt;</code> 占位符，替换为您自己的服务器信息即可使用。
+        </div>
+      </div>
+
+      <!-- Architecture Diagram -->
+      <div class="arch-card">
+        <h3>下载客户端 + 自建低延迟中转服务器的协作链路</h3>
+        <p class="sub">左右两端的低延迟渲染与手势已内置在安装包中，您只需配置中间绿色模块（自有 Linux 中转服务器）并在客户端填入地址与 Key：</p>
+
+        <div class="arch-svg-wrap">
+          <svg viewBox="0 0 1060 206" width="100%" style="min-width:740px;height:auto;display:block;" role="img" aria-label="下载客户端与自建低延迟中转服务器协作架构图">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#2B6EF6" />
+              </marker>
+              <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#10B981" />
+              </marker>
+            </defs>
+
+            <!-- Left: Windows Host (Built-in) -->
+            <rect x="10" y="24" width="270" height="150" rx="14" fill="#F8FAFD" stroke="#CBD5E1" stroke-width="1.5"/>
+            <rect x="10" y="24" width="270" height="34" rx="14" fill="#334155"/>
+            <rect x="10" y="44" width="270" height="14" fill="#334155"/>
+            <text x="145" y="46" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">被控端 Windows（已内置）</text>
+            <text x="26" y="82" fill="#0F172A" font-size="12" font-weight="700">• 下载本站 Windows 安装包</text>
+            <text x="26" y="105" fill="#475569" font-size="11.8">• 设置 → 网络 填入您的 ID/中继与 Key</text>
+            <text x="26" y="128" fill="#475569" font-size="11.8">• 自动解锁 60fps 硬编与本机壁纸直读</text>
+            <text x="26" y="152" fill="#059669" font-size="11.5" font-weight="700">✓ 无需改客户端源码</text>
+
+            <!-- Arrow 1 -> 2 -->
+            <line x1="280" y1="86" x2="352" y2="86" stroke="#2B6EF6" stroke-width="2.2" marker-end="url(#arrow)"/>
+            <text x="316" y="76" text-anchor="middle" fill="#2B6EF6" font-size="10.5" font-weight="700">UDP/P2P</text>
+
+            <!-- Middle: User Self-Hosted Relay (Action Needed) -->
+            <rect x="358" y="14" width="344" height="170" rx="14" fill="#ECFDF5" stroke="#34D399" stroke-width="2"/>
+            <rect x="358" y="14" width="344" height="38" rx="14" fill="#059669"/>
+            <rect x="358" y="38" width="344" height="14" fill="#059669"/>
+            <text x="530" y="38" text-anchor="middle" fill="#FFFFFF" font-size="13.5" font-weight="800">★ 您自行配置的低延迟中转服务器（Linux）</text>
+            <text x="376" y="76" fill="#065F46" font-size="12.2" font-weight="700">1. Linux 内核：tcp_bbr + fq + 16MB UDP/TCP 缓冲</text>
+            <text x="376" y="100" fill="#065F46" font-size="12.2" font-weight="700">2. hbbs (UDP/TCP 21116)：NAT 打洞实现 P2P 直连</text>
+            <text x="376" y="124" fill="#065F46" font-size="12.2" font-weight="700">3. hbbr (TCP 21117)：低抖动高速中继 + -k _ 鉴权</text>
+            <text x="376" y="148" fill="#047857" font-size="11.5">4. 可选：Nginx + server.py 私有化跨端壁纸同步</text>
+            <text x="376" y="170" fill="#059669" font-size="11" font-weight="700">建议选用离常用网络 RTT &lt; 25ms 的 BGP 云服务器</text>
+
+            <!-- Arrow 2 -> 3 -->
+            <line x1="702" y1="86" x2="774" y2="86" stroke="#10B981" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+            <text x="738" y="76" text-anchor="middle" fill="#059669" font-size="10.5" font-weight="700">60fps 低延迟流</text>
+
+            <!-- Right: Mobile/PC Controller (Built-in) -->
+            <rect x="780" y="24" width="270" height="150" rx="14" fill="#F8FAFD" stroke="#CBD5E1" stroke-width="1.5"/>
+            <rect x="780" y="24" width="270" height="34" rx="14" fill="#2B6EF6"/>
+            <rect x="780" y="44" width="270" height="14" fill="#2B6EF6"/>
+            <text x="915" y="46" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">控制端 Android / PC（已内置）</text>
+            <text x="796" y="82" fill="#0F172A" font-size="12" font-weight="700">• 下载本站双端安装包</text>
+            <text x="796" y="105" fill="#475569" font-size="11.8">• 设置 → 网络 填入同一组 ID/中继与 Key</text>
+            <text x="796" y="128" fill="#475569" font-size="11.8">• 自动启用零积压闸门、极简触控手势与观看禁控</text>
+            <text x="796" y="152" fill="#2B6EF6" font-size="11.5" font-weight="700">✓ 端云协同达成零积压低延迟</text>
+          </svg>
+        </div>
+
+        <!-- Mobile Vertical Architecture Flow (Zero Horizontal Scroll on Phones) -->
+        <div class="arch-mobile-flow" aria-label="移动端竖版协作流程图">
+          <div class="mflow-node">
+            <div class="mflow-head">1. 被控端 Windows（客户端已内置）</div>
+            <div class="mflow-body">
+              <span>• 安装本站 Windows 版，在「设置 → 网络」填入您的 ID/中继与 Key</span>
+              <span>• 自动解锁 60fps 硬编与本机真实壁纸直读，<strong>无需改代码</strong></span>
+            </div>
+          </div>
+          <div class="mflow-arrow">↓ UDP / P2P 打洞优先</div>
+          <div class="mflow-node highlight">
+            <div class="mflow-head">★ 2. 您自行配置的低延迟中转服务器（Linux）</div>
+            <div class="mflow-body">
+              <span>• <strong>内核调优：</strong>tcp_bbr + fq + 16MB UDP/TCP 套接字缓冲</span>
+              <span>• <strong>hbbs (21116 UDP/TCP)：</strong>NAT 打洞实现 P2P 直连</span>
+              <span>• <strong>hbbr (21117 TCP)：</strong>低抖动高速中继 + <code>-k _</code> 公钥鉴权</span>
+              <span>• <strong>可选扩展：</strong>Nginx + <code>server.py</code> 私有壁纸同步</span>
+            </div>
+          </div>
+          <div class="mflow-arrow green">↓ 60fps 低延迟视频流</div>
+          <div class="mflow-node blue">
+            <div class="mflow-head">3. 控制端 Android / PC（客户端已内置）</div>
+            <div class="mflow-body">
+              <span>• 安装本站双端安装包，填入同一组 ID/中继与 Key</span>
+              <span>• 自动启用零积压闸门、极简触控手势与观看模式双重防误控</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-grid">
+          <div class="step-box">
+            <span class="num">1</span>
+            <h4>优化中转机 Linux 内核网络</h4>
+            <p>开启 <code>BBR + fq</code> 与 16MB 套接字缓冲，关闭空闲慢启动重置，避免突发 60fps 关键帧造成排队膨胀与丢包卡顿。</p>
+          </div>
+          <div class="step-box">
+            <span class="num">2</span>
+            <h4>部署 <code>hbbs</code> / <code>hbbr</code> 并开放端口</h4>
+            <p>启动带 <code>-k _</code> 公钥校验的自建信令与中继服，务必同时放行 <code>TCP 21115–21119</code> 与 <code>UDP 21116</code>（NAT 打洞核心端口）。</p>
+          </div>
+          <div class="step-box">
+            <span class="num">3</span>
+            <h4>客户端填入服务器地址与 Key</h4>
+            <p>复制服务器生成的 <code>id_ed25519.pub</code> 公钥，在双端客户端「设置 → 网络 → ID/中继服务器」保存即可自动解锁 60fps 低延迟连接。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dedicated RustDesk Relay Key Generation & Configuration Tutorial -->
+      <div class="key-guide" id="relay-key-guide">
+        <div class="key-guide-head">
+          <div>
+            <h3>RustDesk 中转 Key（Ed25519 密钥对）生成与配置教程</h3>
+            <p>中转服务器加 <code>-k _</code> 后必须配置正确的公钥 Key，既能加密握手又能防止陌生人白嫖你的中继带宽。</p>
+          </div>
+          <span class="key-badge">严禁把私钥 id_ed25519 填入客户端</span>
+        </div>
+
+        <div class="key-grid">
+          <div class="key-item">
+            <h4><span class="key-step-num">1</span>分清公私钥文件（防填错）</h4>
+            <ul>
+              <li><strong><code>id_ed25519</code>（私钥）：</strong>仅保存在中转服务器 <code>./data</code> 目录，建议 <code>chmod 600</code> 保护，<strong>绝对不要泄露或填到客户端</strong>。</li>
+              <li><strong><code>id_ed25519.pub</code>（公钥）：</strong>以 <code>=</code> 结尾的 44 位 Base64 字符串，这才是要填入 Windows / Android 客户端的 <strong>Key</strong>。</li>
+              <li><strong>强制鉴权：</strong><code>hbbs</code> 与 <code>hbbr</code> 启动命令均需加 <code>-k _</code>，未填或填错 Key 的连接会被服务器直接拒绝。</li>
+            </ul>
+          </div>
+
+          <div class="key-item">
+            <h4><span class="key-step-num">2</span>两种 Key 生成方式（自动 / 手动）</h4>
+            <ul>
+              <li><strong>方式 A · 自动生成（推荐）：</strong>首次运行 <code>docker compose up -d</code>（或直接启动 <code>hbbs</code>）时会自动在挂载目录生成密钥对，直接读取公钥即可：</li>
+            </ul>
+            <div class="key-cmd-inline">cat /opt/rustdesk-relay/data/id_ed25519.pub</div>
+            <ul style="margin-top:8px;">
+              <li><strong>方式 B · 手动预生成（适合多节点或自定义轮换）：</strong>使用官方内置 <code>rustdesk-utils</code> 离线生成标准密钥对（详见下方第 3 标签完整命令）：</li>
+            </ul>
+            <div class="key-cmd-inline">docker run --rm --entrypoint rustdesk-utils rustdesk/rustdesk-server:latest genkeypair</div>
+          </div>
+
+          <div class="key-item">
+            <h4><span class="key-step-num">3</span>双端客户端 Key 填写路径</h4>
+            <ul>
+              <li><strong>Windows 桌面端：</strong>点左下角「设置」→「网络」→「解锁网络设置」→「ID/中继服务器」，依次填写 <code>ID 服务器</code>、<code>中继服务器</code>（同 IP/域名）与 <code>Key</code>（整行粘贴，不要带多余空格或换行）。</li>
+              <li><strong>Android 手机端：</strong>底部「我的」→「系统与网络设置」→「ID/中继服务器」，填入完全相同的三项并保存，重启或返回主页即可生效。</li>
+            </ul>
+          </div>
+
+          <div class="key-item">
+            <h4><span class="key-step-num">4</span>更换 Key 与常见报错排查</h4>
+            <ul>
+              <li><strong>提示 <code>Key mismatch / 密钥不匹配</code>：</strong>核对是否误填私钥、首尾多了换行空格，或容器未挂载持久卷 <code>./data:/root</code> 导致每次重启都重新生成了新 Key。</li>
+              <li><strong>如何安全重置 Key：</strong>先 <code>docker compose down</code> → 删除 <code>./data/id_ed25519*</code> → 重新 <code>docker compose up -d</code> 生成新公钥并同步给所有客户端。</li>
+              <li><strong>提示 <code>Not ready / 未就绪</code>：</strong>检查云服务器安全组是否放行 <code>TCP 21115–21119</code> 与 <code>UDP 21116</code>。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Server-Only Config & Source Code Explorer -->
+      <div class="code-shell">
+        <div class="code-tabs" role="tablist" aria-label="用户自建中转服务器配置与源码">
+          <button class="code-tab active" type="button" data-code-tab="sysctl">1. Linux 低延迟内核调优与防火墙</button>
+          <button class="code-tab" type="button" data-code-tab="relay">2. 自建 hbbs / hbbr 中继部署</button>
+          <button class="code-tab" type="button" data-code-tab="key">3. 中转 Key 生成、手动创建与轮换脚本</button>
+          <button class="code-tab" type="button" data-code-tab="wallpaper">4. 可选 · 私有化壁纸同步服务端 (server.py)</button>
+        </div>
+
+        <!-- Panel 1: Linux sysctl + firewall -->
+        <div class="code-panel active" id="code-sysctl">
+          <div class="code-toolbar">
+            <span class="code-path">server-setup/01-low-latency-sysctl.sh（在您的 Linux 中转服务器上以 root/sudo 执行）</span>
+            <button class="copy-code-btn" type="button" onclick="copyCodePanel('pre-sysctl', 'Linux 低延迟内核调优脚本')">复制脚本</button>
+          </div>
+          <pre class="code-pre" id="pre-sysctl"><code>#!/usr/bin/env bash
+# =====================================================================
+# 步骤 1：Linux 中转服务器低延迟内核网络调优 + 防火墙放行
+# 适用系统：Ubuntu 20.04/22.04/24.04、Debian 11/12（内核 >= 4.9 支持 BBR）
+# 目标：消除 Bufferbloat 排队膨胀、优先 UDP 打洞并降低 60fps 中继抖动
+# =====================================================================
+set -euo pipefail
+
+# 1. 写入 sysctl 低延迟网络参数
+cat &lt;&lt;'EOF' | sudo tee /etc/sysctl.d/99-rustdesk-lowlatency.conf
+# 启用 BBR 拥塞控制与 FQ 公平队列，抑制高码率远控时的排队延迟膨胀
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+
+# 增大 UDP / TCP 套接字缓冲上限（避免 60fps IDR 突发大帧丢包）
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.core.rmem_default = 1048576
+net.core.wmem_default = 1048576
+net.ipv4.tcp_rmem = 4096 262144 16777216
+net.ipv4.tcp_wmem = 4096 262144 16777216
+net.ipv4.udp_rmem_min = 131072
+net.ipv4.udp_wmem_min = 131072
+
+# 关闭空闲慢启动重置，保证间歇性键鼠操控与突发画面瞬间满速
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_notsent_lowat = 16384
+net.ipv4.tcp_fastopen = 3
+net.core.netdev_max_backlog = 16384
+EOF
+
+sudo sysctl --system
+
+# 2. 验证 BBR 与缓冲生效
+echo "=== 验证内核参数 ==="
+sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc net.core.rmem_max net.core.wmem_max
+
+# 3. 放行 RustDesk 信令、P2P 打洞与中继端口（云厂商安全组也需同步放行！）
+#    - TCP 21115: NAT 类型测试
+#    - TCP 21116: ID 注册与心跳
+#    - UDP 21116: ★ NAT 打洞核心端口（必须放行才能 P2P 低延迟直连）
+#    - TCP 21117: 中继服务器 (hbbr) 数据转发
+#    - TCP 21118-21119: 可选 Web 客户端支持
+if command -v ufw &gt;/dev/null 2&gt;&amp;1; then
+  sudo ufw allow 21115:21119/tcp
+  sudo ufw allow 21116/udp
+  sudo ufw status
+fi</code></pre>
+        </div>
+
+        <!-- Panel 2: hbbs / hbbr deployment + client setup -->
+        <div class="code-panel" id="code-relay">
+          <div class="code-toolbar">
+            <span class="code-path">server-setup/02-docker-compose.yml（替换 &lt;YOUR_SERVER_IP_OR_DOMAIN&gt; 后启动）</span>
+            <button class="copy-code-btn" type="button" onclick="copyCodePanel('pre-relay', '自建 hbbs/hbbr 部署配置')">复制配置</button>
+          </div>
+          <pre class="code-pre" id="pre-relay"><code># =====================================================================
+# 步骤 2：部署自建 RustDesk 信令(hbbs) 与 中继(hbbr) 服务器
+# 请将 &lt;YOUR_SERVER_IP_OR_DOMAIN&gt; 替换为您自己的服务器公网 IP 或域名
+# =====================================================================
+mkdir -p /opt/rustdesk-relay/data &amp;&amp; cd /opt/rustdesk-relay
+
+cat &lt;&lt;'EOF' &gt; docker-compose.yml
+services:
+  hbbs:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbs
+    # -r 指定中继地址；-k _ 强制校验公钥，拒绝未授权设备蹭流量
+    command: hbbs -r &lt;YOUR_SERVER_IP_OR_DOMAIN&gt;:21117 -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+
+  hbbr:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbr
+    command: hbbr -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+EOF
+
+docker compose up -d
+
+# 等待首次启动生成密钥对，打印需要填入客户端的公钥 Key
+sleep 2
+echo "=== 请复制下方 Key 填入客户端【设置 -&gt; 网络 -&gt; ID/中继服务器 -&gt; Key】==="
+cat /opt/rustdesk-relay/data/id_ed25519.pub
+echo ""
+
+# =====================================================================
+# 步骤 3：在您下载的 Windows / Android 客户端中完成填写（一次性配置）
+#   打开客户端 -&gt; 设置 -&gt; 网络 -&gt; ID/中继服务器：
+#     • ID 服务器：   &lt;YOUR_SERVER_IP_OR_DOMAIN&gt;
+#     • 中继服务器：  &lt;YOUR_SERVER_IP_OR_DOMAIN&gt;
+#     • Key：        上面输出的 id_ed25519.pub 整行内容
+#   保存后，客户端将优先 P2P/UDP 直连，对称 NAT 自动走您的 BBR 中继并解锁 60fps！
+# =====================================================================</code></pre>
+        </div>
+
+        <!-- Panel 3: Relay Key Generation, Manual Creation & Rotation -->
+        <div class="code-panel" id="code-key">
+          <div class="code-toolbar">
+            <span class="code-path">server-setup/03-relay-key-guide.sh（RustDesk 中转 Key 自动查看、手动生成与安全轮换命令）</span>
+            <button class="copy-code-btn" type="button" onclick="copyCodePanel('pre-key', 'RustDesk 中转 Key 配置脚本')">复制脚本</button>
+          </div>
+          <pre class="code-pre" id="pre-key"><code>#!/usr/bin/env bash
+# =====================================================================
+# RustDesk 中转 Key（Ed25519 密钥对）生成、加固与轮换完整命令
+# 说明：hbbs 与 hbbr 共享同一份 ./data 目录，启动加 -k _ 即强制校验 Key
+# =====================================================================
+
+# ---------- 方式一：自动生成后查看公钥 + 加固私钥权限（最推荐） ----------
+cd /opt/rustdesk-relay
+docker compose up -d
+sleep 2
+
+# 保护私钥仅 root/当前用户可读，避免泄露
+chmod 600 /opt/rustdesk-relay/data/id_ed25519
+chmod 644 /opt/rustdesk-relay/data/id_ed25519.pub
+
+echo "=== 复制下方整行公钥填入客户端【Key】框（切勿带空格或换行）==="
+cat /opt/rustdesk-relay/data/id_ed25519.pub
+echo ""
+
+# ---------- 方式二：使用官方 rustdesk-utils 手动生成全新密钥对 ----------
+# 适用场景：提前离线生成、多台服务器统一 Key、或怀疑旧 Key 泄露需手动指定
+docker run --rm --entrypoint rustdesk-utils rustdesk/rustdesk-server:latest genkeypair
+# 示例输出（每次运行随机生成）：
+#   Public Key:  &lt;GENERATED_44_CHAR_PUBLIC_KEY=&gt;
+#   Secret Key:  &lt;GENERATED_88_CHAR_SECRET_KEY=&gt;
+#
+# 手动写入到服务器持久化目录（注意不要有多余末尾换行）：
+# printf '%s' '&lt;GENERATED_44_CHAR_PUBLIC_KEY=&gt;' &gt; /opt/rustdesk-relay/data/id_ed25519.pub
+# printf '%s' '&lt;GENERATED_88_CHAR_SECRET_KEY=&gt;' &gt; /opt/rustdesk-relay/data/id_ed25519
+# chmod 600 /opt/rustdesk-relay/data/id_ed25519
+# docker compose restart
+
+# ---------- 方式三：非 Docker（Linux 二进制原生部署）生成方式 ----------
+# 直接在二进制目录执行：
+#   ./rustdesk-utils genkeypair
+# 或首次运行 ./hbbs -r &lt;YOUR_SERVER_IP_OR_DOMAIN&gt;:21117 -k _ 时，
+# 会在当前工作目录自动生成 id_ed25519 与 id_ed25519.pub（确保 hbbr 在同一目录启动）
+
+# ---------- 安全重置 / 轮换中转 Key（泄露后一键作废旧客户端） ----------
+# cd /opt/rustdesk-relay
+# docker compose down
+# mv data/id_ed25519     data/id_ed25519.bak.$(date +%F)     2&gt;/dev/null || true
+# mv data/id_ed25519.pub data/id_ed25519.pub.bak.$(date +%F) 2&gt;/dev/null || true
+# docker compose up -d &amp;&amp; sleep 2
+# cat data/id_ed25519.pub   # 将新公钥更新到所有客户端即可
+
+# ---------- 快速核对服务端是否已启用强制 Key 鉴权 ----------
+docker logs --tail 20 rustdesk-hbbs
+docker logs --tail 20 rustdesk-hbbr
+# 若日志中出现 Key: &lt;你的公钥&gt; 且未报 Key error，即表示中转 Key 已生效！</code></pre>
+        </div>
+
+        <!-- Panel 4: Optional Private Wallpaper Sync Server -->
+        <div class="code-panel" id="code-wallpaper">
+          <div class="code-toolbar">
+            <span class="code-path">server-setup/optional-wallpaper-svc/server.py + nginx.conf（进阶可选 · 脱敏源码）</span>
+            <button class="copy-code-btn" type="button" onclick="copyCodePanel('pre-wallpaper', '私有壁纸同步服务源码')">复制源码</button>
+          </div>
+          <pre class="code-pre" id="pre-wallpaper"><code>#!/usr/bin/env python3
+"""
+【进阶可选】私有化跨端壁纸同步微服务端（Python 标准库零依赖）
+说明：仅监听 127.0.0.1:18791，通过 Nginx 反代暴露上传与 ETag 静态拉取接口。
+环境变量：
+  WALLPAPER_STORAGE_DIR  图片存储目录（默认 /var/www/rustdesk-wallpapers）
+  WALLPAPER_HMAC_SECRET  自定义高强度共享密钥（切勿使用默认值）
+"""
+import hashlib, hmac, os, re, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+STORAGE_DIR = Path(os.environ.get("WALLPAPER_STORAGE_DIR", "/var/www/rustdesk-wallpapers"))
+SECRET = os.environ.get("WALLPAPER_HMAC_SECRET", "&lt;YOUR_HMAC_SECRET&gt;").encode("utf-8")
+MAX_BYTES = 256 * 1024  # 单张 640x360 压缩壁纸上限 256KB
+SKEW_SECS = 600         # 防重放时间窗口 ±10 分钟
+KEY_RE = re.compile(r"^[0-9a-f]{64}$")  # 匿名摘要：sha256("rustdesk-wp-v1:" + device_id)
+
+class WallpaperHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/upload":
+            return self._send(404, b'{"error":"not found"}')
+        dev_key = (self.headers.get("X-Device-Key") or "").lower().strip()
+        ts_raw = (self.headers.get("X-Timestamp") or "").strip()
+        sig = (self.headers.get("X-Wallpaper-Sig") or "").lower().strip()
+        if not KEY_RE.match(dev_key) or not ts_raw.isdigit():
+            return self._send(400, b'{"error":"invalid headers"}')
+        if abs(int(time.time()) - int(ts_raw)) &gt; SKEW_SECS:
+            return self._send(401, b'{"error":"timestamp expired"}')
+
+        length = int(self.headers.get("Content-Length") or 0)
+        if length &lt;= 256 or length &gt; MAX_BYTES:
+            return self._send(413, b'{"error":"invalid size"}')
+        body = self.rfile.read(length)
+        if body[:2] != b"\xff\xd8":
+            return self._send(415, b'{"error":"jpeg only"}')
+
+        body_hash = hashlib.sha256(body).hexdigest()
+        msg = f"{dev_key}\n{ts_raw}\n{body_hash}".encode("utf-8")
+        expected = hmac.new(SECRET, msg, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, sig):
+            return self._send(403, b'{"error":"bad signature"}')
+
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = STORAGE_DIR / f".{dev_key}.jpg.tmp"
+        dst = STORAGE_DIR / f"{dev_key}.jpg"
+        tmp.write_bytes(body)
+        os.replace(tmp, dst)  # 原子落盘，避免并发读到半截图片
+        return self._send(200, b'{"ok":true}')
+
+    def _send(self, code, payload):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(payload)
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 18791), WallpaperHandler).serve_forever()
+
+# ---------------- 配套 Nginx 路由片段（放到您的 HTTPS server {} 块内） ----------------
+# location = /rustdesk-wallpapers/upload {
+#     client_max_body_size 300k;
+#     proxy_pass http://127.0.0.1:18791/upload;
+#     proxy_set_header Host $host;
+#     proxy_set_header X-Real-IP $remote_addr;
+#     proxy_read_timeout 15s;
+# }
+# location ^~ /rustdesk-wallpapers/ {
+#     alias /var/www/rustdesk-wallpapers/;
+#     autoindex off;
+#     etag on;
+#     add_header Cache-Control "no-cache" always;
+#     types { image/jpeg jpg jpeg; }
+# }</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AI Agent Server Deployment Prompt Studio -->
+  <section class="section" id="agent-prompt">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">AI Agent Server Setup Prompt</div>
+        <h2>让其他 AI Agent 一键帮您配置自建低延迟中转服务器</h2>
+        <p>
+          客户端能力已全部打包好，以下提示词<strong>专门面向需要在您自己的服务器上自行配置的功能</strong>（Linux BBR 低延迟调优 + <code>hbbs</code>/<code>hbbr</code> 中继部署 + 防火墙验证 + 客户端配置清单输出）。直接复制给 Codex / Claude Code / Cursor / Antigravity 即可全自动完成部署。
+        </p>
+      </div>
+
+      <div class="prompt-card">
+        <div class="prompt-header">
+          <div>
+            <h3>Agent 服务端一键配置提示词工作台</h3>
+            <p>仅包含需要用户自行配置的服务端任务，不含客户端已有源码，100% 脱敏安全</p>
+          </div>
+          <div class="prompt-mode-group" role="tablist">
+            <button class="prompt-mode-btn active" type="button" data-prompt-mode="relay">核心 · 自建低延迟中继一键部署 Prompt</button>
+            <button class="prompt-mode-btn" type="button" data-prompt-mode="fullserver">进阶 · 中继 + 私有壁纸服务全套部署 Prompt</button>
+          </div>
+        </div>
+
+        <div class="prompt-actions-bar">
+          <span>使用前请将 <code>&lt;YOUR_SERVER_IP_OR_DOMAIN&gt;</code>（以及进阶模式中的 <code>&lt;YOUR_DOMAIN&gt;</code>、<code>&lt;YOUR_HMAC_SECRET&gt;</code>）替换为您自己的服务器信息。</span>
+          <button class="prompt-copy-cta" type="button" onclick="copyCurrentPrompt()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>一键复制部署提示词</span>
+          </button>
+        </div>
+
+        <textarea class="prompt-textarea" id="promptBox" readonly aria-label="AI Agent 服务端配置提示词"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- Changelog -->
+  <section class="section" id="changelog">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-kicker">Release History</div>
+        <h2>核心版本演进记录</h2>
+        <p>所有版本均经过静态分析、单元测试与 Windows/Android 双端实机验收。</p>
+      </div>
+
+      <div class="timeline">
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.13</span>
+            <span class="ver-tag">当前最新</span>
+          </div>
+          <ul>
+            <li>Windows 桌面端接入本机真实系统壁纸零延迟直读（15 秒自动感知换壁纸）与远端壁纸展示，侧边栏自动去重本机条目。</li>
+            <li>彻底修复双端「观看模式」仍可控制电脑问题：Rust 会话核心层与 Flutter 手势层双重硬拦截，顶部新增「仅观看模式（禁止控制）」胶囊。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.12</span>
+            <span class="ver-tag">壁纸同步</span>
+          </div>
+          <ul>
+            <li>Windows 端新增后台壁纸抓取压缩与匿名 SHA-256 摘要同步能力。</li>
+            <li>移动端「可控设备」大封面卡与设备详情页支持 ETag/304 增量拉取电脑壁纸，离线自动灰阶。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.11</span>
+            <span class="ver-tag">移动端 UI 重塑</span>
+          </div>
+          <ul>
+            <li>重构 Android 主界面为「我的设备 / 远程协助 / 我的」三栏极简布局，采用双栏设备封面大白卡与实时在线状态分组。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.8 – v1.5.10</span>
+            <span class="ver-tag">手势与操控核心</span>
+          </div>
+          <ul>
+            <li>新增右侧悬浮模拟鼠标滚轮胶囊条；改为单指长按 300ms 左键拖拽 + 双指零延迟右键。</li>
+            <li>放大后移动鼠标不晃屏（8dp 边缘推屏）；移动端指针底层直通 + 灵敏度 0.5x–2.0x + 屏蔽 250ms 旧坐标回弹。</li>
+            <li>新增 I-Beam 光标自动唤起系统输入法、修复手机远控退格键失效、缩小画面自动弹性恢复屏幕适配比例。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>RustDesk 低延迟增强版发布站</strong> · 基于开源 RustDesk 构建，100% 纯正 RustDesk 品牌，零收费墙与 VIP 限制。
+      </div>
+      <div>
+        站内所有服务端配置模板与 Agent 提示词均已完成隐私脱敏 · 开源协议遵循 AGPL-3.0
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Fullscreen Image Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="UI 对比图放大预览" onclick="closeLightbox(event)">
+    <button class="lightbox-close" type="button" aria-label="关闭预览" onclick="closeLightbox(event, true)">×</button>
+    <img id="lightboxImg" src="" alt="" />
+    <div class="lightbox-cap" id="lightboxCap"></div>
+  </div>
+
+  <script>
+    // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
+    const FALLBACK_META = {
+      version: "1.5.13",
+      published_at: "2026-12-25T00:16:00Z",
+      artifacts: [
+        {
+          platform: "windows",
+          file_name: "rustdesk-1.5.13-x64-install.exe",
+          size: 25584640,
+          sha256: "284cd0fcc5b2335c293178d10a498284ade61146cc7536b82350e9c1564039c4"
+        },
+        {
+          platform: "android",
+          file_name: "rustdesk-1.5.13-arm64.apk",
+          size: 30095011,
+          sha256: "7c57e51a76337406548c488a141b736518bb64e77c42f076db399ed383c9bef7"
+        }
+      ]
+    };
+
+    function formatMB(bytes) {
+      if (!bytes || isNaN(bytes)) return "--";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    function formatDateCN(iso) {
+      if (!iso) return "--";
+      try {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso;
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } catch (_) {
+        return iso;
+      }
+    }
+
+    function applyReleaseMeta(meta, isLive) {
+      const ver = meta.version || "1.5.13";
+      document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
+      document.getElementById("winVersion").textContent = `v${ver}`;
+      document.getElementById("apkVersion").textContent = `v${ver}`;
+      document.getElementById("publishedAt").textContent = formatDateCN(meta.published_at);
+
+      const statusEl = document.getElementById("liveMetaStatus");
+      statusEl.innerHTML = isLive
+        ? `<span class="version-dot"></span><span>已实时同步线上发版清单 (v${ver}) · 下载直链自动保持最新</span>`
+        : `<span class="version-dot"></span><span>当前版本 v${ver} · 双端安装包直链已就绪</span>`;
+
+      const list = Array.isArray(meta.artifacts) ? meta.artifacts : [];
+      const win = list.find((a) => a.platform === "windows");
+      const apk = list.find((a) => a.platform === "android");
+
+      if (win) {
+        const relUrl = `../rustdesk-updates/releases/${encodeURIComponent(ver)}/${encodeURIComponent(win.file_name)}`;
+        document.getElementById("winDownloadBtn").href = relUrl;
+        document.getElementById("winSize").textContent = formatMB(win.size);
+        document.getElementById("winSha").textContent = (win.sha256 || "").toLowerCase();
+      }
+      if (apk) {
+        const relUrl = `../rustdesk-updates/releases/${encodeURIComponent(ver)}/${encodeURIComponent(apk.file_name)}`;
+        document.getElementById("apkDownloadBtn").href = relUrl;
+        document.getElementById("apkSize").textContent = formatMB(apk.size);
+        document.getElementById("apkSha").textContent = (apk.sha256 || "").toLowerCase();
+      }
+    }
+
+    // Detect visitor OS to highlight recommended card
+    (function detectOS() {
+      const ua = navigator.userAgent || "";
+      if (/Android/i.test(ua)) {
+        document.getElementById("cardAndroid").classList.add("recommended");
+      } else if (/Windows/i.test(ua)) {
+        document.getElementById("cardWindows").classList.add("recommended");
+      }
+    })();
+
+    // Fetch live latest.json with graceful fallback
+    applyReleaseMeta(FALLBACK_META, false);
+    fetch("../rustdesk-updates/latest.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((data) => applyReleaseMeta(data, true))
+      .catch(() => {});
+
+    // ---------- 2. Toast & Clipboard Helpers ----------
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function copyText(text, successMsg) {
+      const clean = String(text || "").trim();
+      if (!clean) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(clean)
+          .then(() => showToast(successMsg || "已复制到剪贴板"))
+          .catch(() => fallbackCopy(clean, successMsg));
+      } else {
+        fallbackCopy(clean, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast(successMsg || "已复制到剪贴板");
+      } catch (_) {
+        showToast("复制失败，请手动选中复制");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function copyDownloadLink(anchorId, label) {
+      const a = document.getElementById(anchorId);
+      const absUrl = new URL(a.getAttribute("href"), window.location.href).href;
+      copyText(absUrl, `已复制 ${label}`);
+    }
+
+    function copyCodePanel(preId, label) {
+      const code = document.getElementById(preId).innerText;
+      copyText(code, `已复制 ${label}`);
+    }
+
+    // ---------- 3. UI Visual Showcase Tabs & Lightbox ----------
+    document.querySelectorAll(".ui-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".ui-tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".ui-pair").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        const key = btn.getAttribute("data-ui-tab");
+        const panel = document.getElementById("ui-pair-" + key);
+        if (panel) panel.classList.add("active");
+      });
+    });
+
+    function openLightbox(src, caption) {
+      const box = document.getElementById("lightbox");
+      const img = document.getElementById("lightboxImg");
+      const cap = document.getElementById("lightboxCap");
+      img.src = src;
+      img.alt = caption || "";
+      cap.textContent = caption || "";
+      box.classList.add("open");
+    }
+
+    function closeLightbox(e, force) {
+      if (!force && e && e.target && e.target.tagName === "IMG") return;
+      document.getElementById("lightbox").classList.remove("open");
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeLightbox(null, true);
+    });
+
+    // ---------- 3b. Feature Diff Filter ----------
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.getAttribute("data-filter");
+        document.querySelectorAll("#diffGrid .diff-card").forEach((card) => {
+          const match = target === "all" || card.getAttribute("data-cat") === target;
+          card.classList.toggle("hidden", !match);
+        });
+      });
+    });
+
+    // ---------- 4. Source Code Tabs ----------
+    document.querySelectorAll(".code-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".code-tab").forEach((t) => t.classList.remove("active"));
+        document.querySelectorAll(".code-panel").forEach((p) => p.classList.remove("active"));
+        tab.classList.add("active");
+        const key = tab.getAttribute("data-code-tab");
+        document.getElementById("code-" + key).classList.add("active");
+      });
+    });
+
+    // ---------- 5. AI Agent Server-Setup-Only Prompts (100% Sanitized) ----------
+    const PROMPTS = {
+      relay: `# 任务目标：在我的 Linux 服务器上部署 RustDesk 低延迟自建中转服务器
+
+我已下载并安装「RustDesk 低延迟增强版」Windows / Android 客户端（客户端已内置零积压渲染、极简触控手势与观看模式禁控，无需修改客户端代码）。
+请你直接在目标 Linux 服务器上完成低延迟网络调优与自建中继服务（hbbs / hbbr）部署，并输出客户端填写参数与连通性验收报告。
+
+## 0. 我的服务器参数（执行前请按我提供的真实值替换）
+- 服务器公网 IP 或域名：\`<YOUR_SERVER_IP_OR_DOMAIN>\`
+- 部署目录：\`/opt/rustdesk-relay\`
+
+## 1. Linux 内核低延迟网络调优（抑制 Bufferbloat 排队抖动）
+1. 检查当前内核版本（需 >= 4.9 支持 BBR）及可用拥塞控制算法。
+2. 写入 \`/etc/sysctl.d/99-rustdesk-lowlatency.conf\` 并执行 \`sudo sysctl --system\`：
+   - \`net.core.default_qdisc = fq\`
+   - \`net.ipv4.tcp_congestion_control = bbr\`
+   - \`net.core.rmem_max = 16777216\`、\`net.core.wmem_max = 16777216\`
+   - \`net.core.rmem_default = 1048576\`、\`net.core.wmem_default = 1048576\`
+   - \`net.ipv4.tcp_rmem = 4096 262144 16777216\`、\`net.ipv4.tcp_wmem = 4096 262144 16777216\`
+   - \`net.ipv4.udp_rmem_min = 131072\`、\`net.ipv4.udp_wmem_min = 131072\`
+   - \`net.ipv4.tcp_slow_start_after_idle = 0\`、\`net.ipv4.tcp_notsent_lowat = 16384\`、\`net.ipv4.tcp_fastopen = 3\`、\`net.core.netdev_max_backlog = 16384\`
+3. 执行 \`sysctl\` 确认 \`bbr\` 与 \`16777216\` 缓冲已生效。
+
+## 2. 部署自建信令（hbbs）与中继（hbbr）服务
+1. 优先使用 Docker Compose（若未安装 Docker，改用官方 Linux 静态二进制 + systemd 托管），切勿影响服务器上已有业务或 Nginx 站点。
+2. 在 \`/opt/rustdesk-relay/docker-compose.yml\` 中配置两个服务（\`network_mode: host\`，持久化卷 \`./data:/root\`，\`restart: unless-stopped\`）：
+   - \`hbbs\`：启动命令 \`hbbs -r <YOUR_SERVER_IP_OR_DOMAIN>:21117 -k _\`
+   - \`hbbr\`：启动命令 \`hbbr -k _\`（强制启用公钥鉴权防止被盗用）
+3. 启动服务并确认 \`hbbs\` 与 \`hbbr\` 处于正常运行状态、无反复重启报错。
+
+## 3. 防火墙放行与端口监听验证
+1. 放行本机防火墙（\`ufw\` / \`firewalld\`）端口：
+   - TCP：\`21115, 21116, 21117, 21118, 21119\`
+   - UDP：\`21116\`（NAT 打洞实现 P2P 直连的核心端口，务必放行）
+2. 使用 \`ss -tulnp | grep -E '2111[5-9]'\` 验证 TCP 21115–21117 与 UDP 21116 均已在监听。
+3. 提醒我在云厂商控制台安全组中同步放行上述 TCP/UDP 端口。
+
+## 4. 交付内容
+部署完成后，请向我输出：
+1. \`sysctl\` 生效结果与 \`hbbs\`/\`hbbr\` 运行状态、端口监听验证结果；
+2. 读取 \`/opt/rustdesk-relay/data/id_ed25519.pub\` 得到的公钥 Key（严禁输出私钥 \`id_ed25519\`！）；
+3. 一份清晰的客户端填写清单（告诉我如何在 Windows 和 Android 客户端的「设置 → 网络 → ID/中继服务器」中填入 ID 服务器、中继服务器与 Key，以解锁 60fps 低延迟模式）。`,
+
+      fullserver: `# 任务目标：部署 RustDesk 低延迟自建中转 + 私有化跨端壁纸同步服务
+
+我已使用「RustDesk 低延迟增强版」双端客户端，现在需要在自己的 Linux 服务器上部署两套服务端组件：
+1. **核心组件**：Linux BBR 低延迟调优 + 自建 \`hbbs\` / \`hbbr\` 中继服务器（带 \`-k _\` 公钥鉴权）；
+2. **可选扩展**：私有化跨端壁纸同步微服务端（Python 标准库 + systemd + Nginx ETag 静态托管）。
+
+## 0. 我的服务器参数（执行前请按我提供的真实值替换）
+- 服务器公网 IP：\`<YOUR_SERVER_IP>\`
+- HTTPS 域名：\`<YOUR_DOMAIN>\`（已配置 SSL 证书与 Nginx）
+- 壁纸同步共享密钥：\`<YOUR_HMAC_SECRET>\`（如未提供，请用 \`openssl rand -hex 24\` 自动生成）
+
+## 1. Linux 内核低延迟调优 & 防火墙
+1. 写入 \`/etc/sysctl.d/99-rustdesk-lowlatency.conf\` 并应用：开启 \`fq + bbr\`、16MB UDP/TCP 套接字缓冲、关闭 \`tcp_slow_start_after_idle\`、设置 \`tcp_notsent_lowat = 16384\`。
+2. 放行 TCP \`21115-21119\` 与 UDP \`21116\`，并用 \`ss -tulnp\` 确认端口监听。
+
+## 2. 部署自建 hbbs / hbbr 中继
+1. 在 \`/opt/rustdesk-relay\` 部署 \`hbbs -r <YOUR_DOMAIN>:21117 -k _\` 与 \`hbbr -k _\`（\`network_mode: host\`，数据持久化至 \`/opt/rustdesk-relay/data\`）。
+2. 提取公钥 \`id_ed25519.pub\`（严禁打印私钥），输出客户端「设置 → 网络 → ID/中继服务器」填写参数。
+
+## 3. 部署私有壁纸同步微服务端（零第三方依赖）
+1. 在 \`/opt/rustdesk-wallpaper-svc/server.py\` 写入 Python \`ThreadingHTTPServer\` 服务，仅监听 \`127.0.0.1:18791\`：
+   - 处理 \`POST /upload\`，严格校验 \`X-Device-Key\`（64 位小写 hex）、\`X-Timestamp\`（±600s 防重放）、\`X-Wallpaper-Sig\`（HMAC-SHA256）、JPEG 魔数 \`0xFFD8\` 与大小 \`<= 256KB\`；
+   - 校验通过后写入临时文件并 \`os.replace\` 原子落盘至 \`/var/www/rustdesk-wallpapers/<device_key>.jpg\`。
+2. 创建 systemd 服务 \`rustdesk-wallpaper.service\`（以普通用户运行、通过 \`Environment\` 注入 \`WALLPAPER_HMAC_SECRET\`、\`Restart=always\`），启动并设置开机自启。
+3. 在不影响现有网站路由的前提下，先备份 Nginx 配置，向 \`https://<YOUR_DOMAIN>\` 对应的 \`server {}\` 块增量添加：
+   - \`location = /rustdesk-wallpapers/upload\`（\`client_max_body_size 300k\` 反代至 \`http://127.0.0.1:18791/upload\`）
+   - \`location ^~ /rustdesk-wallpapers/\`（\`alias /var/www/rustdesk-wallpapers/;\`、\`autoindex off;\`、\`etag on;\`、\`Cache-Control: no-cache\`）
+4. 执行 \`sudo nginx -t && sudo systemctl reload nginx\` 生效。
+
+## 4. 端到端自检验收
+1. 用合法 HMAC 签名上传一张测试 JPEG 至 \`https://<YOUR_DOMAIN>/rustdesk-wallpapers/upload\`，验证返回 \`200 {"ok":true}\`，再访问对应静态 URL 验证 \`200\` 与 \`ETag\` 头，测完清理测试图片；
+2. 用错误签名验证返回 \`403\`；
+3. 验证原有站点首页仍为 \`HTTP 200\`，且 \`hbbs\`/\`hbbr\` 与 \`rustdesk-wallpaper.service\` 全部 \`active (running)\`。`
+    };
+
+    let currentPromptMode = "relay";
+    const promptBox = document.getElementById("promptBox");
+    promptBox.value = PROMPTS.relay;
+
+    document.querySelectorAll(".prompt-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".prompt-mode-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentPromptMode = btn.getAttribute("data-prompt-mode");
+        promptBox.value = PROMPTS[currentPromptMode];
+        promptBox.scrollTop = 0;
+      });
+    });
+
+    function copyCurrentPrompt() {
+      copyText(promptBox.value, currentPromptMode === "relay"
+        ? "已复制自建低延迟中继一键部署提示词"
+        : "已复制中继 + 私有壁纸服务全套部署提示词");
+    }
+
+    // ---------- 6. Mobile Subnav Active Scroll Highlight ----------
+    (function setupMobileScrollSpy() {
+      const links = Array.from(document.querySelectorAll(".mobile-subnav a"));
+      if (!links.length) return;
+      const targets = links
+        .map((a) => ({ a, el: document.querySelector(a.getAttribute("href")) }))
+        .filter((x) => x.el);
+
+      function updateActive() {
+        const y = window.scrollY + 135;
+        let current = targets[0];
+        for (const item of targets) {
+          if (item.el.offsetTop <= y) current = item;
+        }
+        links.forEach((a) => a.classList.toggle("active", a === current.a));
+      }
+      window.addEventListener("scroll", updateActive, { passive: true });
+      links.forEach((a) => {
+        a.addEventListener("click", () => {
+          links.forEach((x) => x.classList.toggle("active", x === a));
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

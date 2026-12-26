@@ -1,0 +1,19 @@
+# Include inside your HTTPS server {} block for <YOUR_DOMAIN>
+location = /rustdesk-wallpapers/upload {
+    client_max_body_size 300k;
+    proxy_pass http://127.0.0.1:18791/upload;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_read_timeout 15s;
+}
+
+location ^~ /rustdesk-wallpapers/ {
+    alias /var/www/rustdesk-wallpapers/;
+    autoindex off;
+    etag on;
+    add_header Cache-Control "no-cache" always;
+    types {
+        image/jpeg jpg jpeg;
+    }
+    default_type image/jpeg;
+}

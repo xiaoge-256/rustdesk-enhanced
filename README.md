@@ -1,0 +1,112 @@
+# RustDesk Low-Latency Enhanced Edition (Unofficial Community Fork)
+
+> **开源声明 / License Notice**：本项目基于开源远程桌面软件 [RustDesk](https://github.com/rustdesk/rustdesk) 二次开发，严格遵循上游 **AGPL-3.0** 开源协议（详见仓库根目录 `LICENCE`）。本项目为**非官方社区增强分支**，不包含任何第三方商业软件二进制、反编译源码、私有素材或个人服务器密钥。
+
+---
+
+## 一、相比官方原版 RustDesk 的核心增强
+
+### 1. 零积压低延迟渲染管线（Rust 核心）
+- **零积压呈现闸门（`src/client/presentation.rs`）**：解码线程始终解码全部参考帧以防止参考链断裂花屏；当解码队列中已有更新帧等待时自动跳过陈旧中间帧的 UI 纹理上传，并以 `16ms`（~60fps）作为保底间隔防止高负载饿死。
+- **IDR 关键帧即时清队 & 低积压快刷（`src/client/io_loop.rs`）**：收到新关键帧立即清空历史积压旧帧；低延迟模式下队列容忍上限收紧至 `4` 帧、刷新冷却由 `10s` 缩短至 `3s`。
+- **60fps 智能协商（`src/client.rs` & `src/common.rs`）**：默认开启低延迟渲染选项（`allow-low-latency-rendering`）；连入自建中转服务器或 P2P 直连时自动放开并协商 `60fps`。
+
+### 2. 双端极简界面与电脑真实壁纸展示
+- **Windows 桌面端（`flutter/lib/desktop/widgets/modern_desktop_shell.dart`）**：冰川白极简双栏布局、侧边栏自动去重本机条目、本机卡片零延迟直读 Windows 实际渲染桌面壁纸（`%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`，每 15 秒感知变更自动刷新），并支持可选的自托管远端壁纸同步。
+- **Android 移动端（`flutter/lib/mobile/widgets/modern_mobile_shell.dart`）**：极简三栏（我的设备 / 远程协助 / 我的）、实时在线状态探测分组、双栏设备封面大白卡（支持离线灰阶显示）。
+
+### 3. 移动端触控与指针操控重构
+- **全新手势逻辑（`flutter/lib/common/widgets/remote_input.dart` & `gestures.dart`）**：移除长按触发右键，改为 **300ms 单指长按进入左键按住拖拽 + 双指轻点零延迟右键**（指针与触控双模式兼容）。
+- **零死区指针直通 & 灵敏度调节**：移动端指针模式采用底层 `Listener` 4dp 防抖直通（保留初始位移，消除 18dp 竞技场死区），屏蔽 250ms 内服务端滞后旧坐标回弹，`moveMouse` 对称取整 + 80ms 同像素去重，内置 `0.5x–2.0x` 灵敏度滑块。
+- **放大不晃屏（8dp 边缘推屏）+ 缩小自动回弹（`flutter/lib/models/model.dart`）**：放大画面后鼠标在视口内自由移动画面静止，仅顶至 8dp 边缘且边缘外存在隐藏画面时平滑推屏；缩小低于适配比例松手后自动弹性恢复适配屏幕。
+- **悬浮模拟滚轮 + 智能输入法（`mobile_remote_controls.dart` & `remote_page.dart`）**：右侧新增可开关悬浮模拟鼠标滚轮胶囊条；识别远程 I-Beam 文本光标自动唤起手机系统输入法并修复退格键失效；内置跨平台系统快捷键面板（`remote_shortcuts.dart`）。
+
+### 4. 双端「观看模式」铁壁级禁控
+- **配置落盘修复（`src/ui_interface.rs`）**：修复 `set_peer_option` 对 `view_only` / `view-only` 写入 `PeerConfig.view_only.v`，确保从「观看模式」入口连接时握手阶段即生效。
+- **Rust + Flutter 双重硬拦截（`src/ui_session_interface.rs` & `input_model.dart` & `remote_input.dart`）**：观看模式下强制丢弃一切鼠标点击、移动、拖拽、滚轮及键盘输入，仅保留移动端本地双指缩放与单指拖动画布浏览，顶部常驻可点击切换的「仅观看模式（禁止控制）」胶囊。
+
+---
+
+## 二、仓库目录结构
+
+```text
+.
+├── src/                        # Rust 核心源码（低延迟呈现闸门、观看模式硬拦截、可选壁纸同步、可选自托管更新）
+├── flutter/                    # Flutter 双端 UI、移动端手势/控制中心、单元测试
+├── libs/                       # RustDesk 基础依赖子 crate
+├── server-setup/               # ★ 自建低延迟中转服务器一键配置（Linux BBR + hbbs/hbbr + Key 教程 + 可选壁纸服务）
+│   ├── 01-low-latency-sysctl.sh
+│   ├── docker-compose.yml
+│   ├── 03-relay-key-guide.sh
+│   └── wallpaper-svc/          # 零依赖 Python 壁纸同步微服务端 + Nginx / systemd 示例
+├── scripts/                    # Windows/Android 构建打包脚本与脱敏发版模板
+├── website/                    # 响应式双端下载与技术文档单页模板（含脱敏 UI 对比图）
+└── LICENCE                     # AGPL-3.0 开源许可证
+```
+
+---
+
+## 三、自建低延迟中转服务器快速复现（5 分钟部署）
+
+客户端已内置全部低延迟渲染与操控能力；部署您自己的中转服务器并开启 BBR，可让客户端自动解锁 **60fps** 高帧率与低抖动中继：
+
+1. **Linux 内核低延迟调优 & 放行端口**（需在云厂商安全组同步放行 `TCP 21115–21119` 与 **`UDP 21116`**）：
+   ```bash
+   sudo bash server-setup/01-low-latency-sysctl.sh
+   ```
+2. **启动自建 `hbbs` / `hbbr`（带 `-k _` 强制公钥鉴权）**：
+   编辑 `server-setup/docker-compose.yml`，将 `<YOUR_SERVER_IP_OR_DOMAIN>` 替换为您的公网 IP 或域名后运行：
+   ```bash
+   cd server-setup
+   docker compose up -d
+   bash 03-relay-key-guide.sh
+   ```
+3. **客户端填写中转 Key**：
+   复制脚本输出的 `id_ed25519.pub` 公钥整行内容（**切勿填写私钥 `id_ed25519`**），在 Windows / Android 客户端 **「设置 → 网络 → ID/中继服务器」** 中填入您的 `ID 服务器`、`中继服务器` 与 `Key` 即可。
+
+---
+
+## 四、从源码构建复现指南
+
+### 前置依赖
+- Rust 工具链（`1.75+`）与 LLVM/Clang 15
+- Flutter SDK `3.24.5`
+- vcpkg（按官方 RustDesk 依赖安装 `x64-windows-static` / `arm64-android`）
+- Android NDK `r28c` + `cargo-ndk` + JDK 17（仅构建 Android APK 需要）
+
+> 提示：不要运行 `flutter_rust_bridge_codegen` 重新生成桥接文件，直接使用仓库内既有的桥接定义即可。
+
+### 运行单元测试验证
+```bash
+# 1. Flutter 手势、边缘推屏、快捷键与 I-Beam 光标单元测试
+cd flutter
+flutter pub get
+flutter test test/mobile_gestures_test.dart test/remote_shortcuts_test.dart test/cursor_ibeam_test.dart
+
+# 2. Rust 零积压呈现闸门与壁纸同步单元测试
+cd ..
+cargo test --lib client::presentation::tests
+cargo test --lib wallpaper_sync
+```
+
+### 可选：启用自托管壁纸同步与 Ed25519 应用内热更新
+本开源版本默认**不向任何第三方服务器发起壁纸同步或自定义更新请求**。如需为您自己的团队启用，可在编译期通过环境变量注入自有服务参数：
+
+- **壁纸同步（可选）**：
+  1. 参考 `server-setup/wallpaper-svc/` 部署您自己的 HTTPS 壁纸同步服务并生成强随机 `WALLPAPER_HMAC_SECRET`；
+  2. 编译 Windows Rust 核心时设置环境变量：
+     - `RUSTDESK_WALLPAPER_UPLOAD_URL=https://<YOUR_DOMAIN>/rustdesk-wallpapers/upload`
+     - `RUSTDESK_WALLPAPER_HMAC_SECRET=<YOUR_RANDOM_SECRET>`
+  3. 编译 Flutter 客户端时附加参数：
+     - `--dart-define=RUSTDESK_WALLPAPER_BASE_URL=https://<YOUR_DOMAIN>/rustdesk-wallpapers`
+- **自托管 Ed25519 签名热更新（可选）**：
+  1. 生成自己的 Ed25519 密钥对，将 32 字节公钥写入 `src/update_metadata.rs` 的 `TRUSTED_CUSTOM_UPDATE_KEYS`；
+  2. 编译 Rust 核心时设置 `RUSTDESK_CUSTOM_UPDATE_BASE_URL=https://<YOUR_DOMAIN>/rustdesk-updates/`；
+  3. 使用 `scripts/deploy-update-template.ps1` 签发 `latest.json` 与 `latest.json.sig`。
+
+---
+
+## 五、开源协议与致谢
+
+- 感谢 [RustDesk](https://github.com/rustdesk/rustdesk) 团队及社区贡献者提供的优秀开源底座。
+- 本仓库代码遵循 **AGPL-3.0** 协议发布；请勿在任何发行版本中嵌入未授权的第三方商业素材或他人私有服务器密钥。

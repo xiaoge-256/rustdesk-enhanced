@@ -1,0 +1,15 @@
+name: RustDesk Windows and Android test packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      test-packages: true
+      upload-artifact: false
+      publish-update-metadata: false

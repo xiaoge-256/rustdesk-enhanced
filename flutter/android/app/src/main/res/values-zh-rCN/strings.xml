@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">RustDesk</string>
+    <string name="input_service_name">RustDesk 输入服务</string>
+    <string name="rustdesk_started">RustDesk 已启动</string>
+    <string name="accessibility_service_description">允许其他设备在建立 RustDesk 屏幕共享后使用虚拟触控操作此手机</string>
+    <string name="foreground_service_channel_name">RustDesk 服务</string>
+    <string name="foreground_service_channel_description">RustDesk 屏幕共享服务通知</string>
+</resources>

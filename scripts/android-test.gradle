@@ -1,0 +1,12 @@
+// Applied explicitly to the local test build only.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { android ->
+                android.buildTypes.release.signingConfig = android.signingConfigs.debug
+                android.ndkVersion = '28.2.13676358'
+                android.packaging.jniLibs.keepDebugSymbols.add('**/librustdesk.so')
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+# Replace <YOUR_SERVER_IP_OR_DOMAIN> with your own public IP or domain before running `docker compose up -d`.
+services:
+  hbbs:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbs
+    command: hbbs -r <YOUR_SERVER_IP_OR_DOMAIN>:21117 -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+
+  hbbr:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbr
+    command: hbbr -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
