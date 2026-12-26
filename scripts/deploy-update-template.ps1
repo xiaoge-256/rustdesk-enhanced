@@ -9,8 +9,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
-$repo = Join-Path $root 'rustdesk-work\rustdesk'
+$repo = Split-Path $PSScriptRoot -Parent
 
 if (-not $Version) {
     $cargoToml = Get-Content -LiteralPath (Join-Path $repo 'Cargo.toml') -Raw
@@ -18,8 +17,9 @@ if (-not $Version) {
 }
 if (-not $Version) { throw 'Failed to resolve version from Cargo.toml' }
 
-$winSrc = Join-Path $PSScriptRoot "rustdesk-$Version-x64-test-install.exe"
-$apkSrc = Join-Path $PSScriptRoot "rustdesk-$Version-arm64-test.apk"
+$distDir = Join-Path $repo 'dist'
+$winSrc = Join-Path $distDir "rustdesk-$Version-x64-install.exe"
+$apkSrc = Join-Path $distDir "rustdesk-$Version-arm64.apk"
 foreach ($f in @($winSrc, $apkSrc, $SshKey, $SigningKeyPath)) {
     if (!(Test-Path -LiteralPath $f -PathType Leaf)) {
         throw "Required file missing: $f"

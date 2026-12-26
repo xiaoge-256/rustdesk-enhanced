@@ -10,7 +10,7 @@ Configure via environment variables (priority order):
   1. WALLPAPER_HMAC_SECRET    Optional explicit HMAC secret override
   2. WALLPAPER_RELAY_KEY      Public key string from id_ed25519.pub
   3. WALLPAPER_RELAY_KEY_FILE Path to id_ed25519.pub
-                              (default auto-detect: /opt/rustdesk-server/data/id_ed25519.pub)
+                              (default auto-detect: /opt/rustdesk-relay/data/id_ed25519.pub)
   WALLPAPER_STORAGE_DIR       Output directory (default: /var/www/rustdesk-wallpapers)
   WALLPAPER_BIND              Listen address (default: 127.0.0.1:18791)
 """
@@ -28,6 +28,7 @@ SKEW_SECS = 600
 KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
 DEFAULT_KEY_FILES = (
+    "/opt/rustdesk-relay/data/id_ed25519.pub",
     "/opt/rustdesk-server/data/id_ed25519.pub",
     "/opt/rustdesk/id_ed25519.pub",
     "/var/lib/rustdesk-server/id_ed25519.pub",

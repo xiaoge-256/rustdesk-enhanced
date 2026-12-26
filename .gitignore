@@ -71,3 +71,4 @@ flutter/*.sh
 
 !website/assets/*.jpg
 
+/dist/

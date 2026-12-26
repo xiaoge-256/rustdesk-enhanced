@@ -1,10 +1,13 @@
-// Applied explicitly to the local test build only.
+// Applied automatically by scripts/package-android.ps1 unless -UseReleaseKeystore is set.
 gradle.beforeProject { project ->
     if (project.path == ':app') {
         project.pluginManager.withPlugin('com.android.application') {
             project.androidComponents.finalizeDsl { android ->
                 android.buildTypes.release.signingConfig = android.signingConfigs.debug
-                android.ndkVersion = '28.2.13676358'
+                def customNdk = System.getenv('RUSTDESK_ANDROID_NDK_VERSION')
+                if (customNdk != null && !customNdk.trim().isEmpty()) {
+                    android.ndkVersion = customNdk.trim()
+                }
                 android.packaging.jniLibs.keepDebugSymbols.add('**/librustdesk.so')
             }
         }

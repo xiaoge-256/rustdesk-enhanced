@@ -7,7 +7,8 @@
 )
 
 $ErrorActionPreference = 'Stop'
-$siteDir = Join-Path $PSScriptRoot 'download-site'
+$repo = Split-Path $PSScriptRoot -Parent
+$siteDir = Join-Path $repo 'website'
 $indexFile = Join-Path $siteDir 'index.html'
 if (!(Test-Path -LiteralPath $indexFile -PathType Leaf)) {
     throw "Missing site file: $indexFile"

@@ -8,7 +8,7 @@ User=www-data
 Environment=WALLPAPER_STORAGE_DIR=/var/www/rustdesk-wallpapers
 # Automatically derives the HMAC secret from your hbbs/hbbr public key (id_ed25519.pub),
 # matching the Key users already enter in Settings -> Network without recompiling clients.
-Environment=WALLPAPER_RELAY_KEY_FILE=/opt/rustdesk-server/data/id_ed25519.pub
+Environment=WALLPAPER_RELAY_KEY_FILE=/opt/rustdesk-relay/data/id_ed25519.pub
 ExecStart=/usr/bin/python3 /opt/rustdesk-wallpaper-svc/server.py
 Restart=always
 RestartSec=3
