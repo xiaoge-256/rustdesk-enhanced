@@ -7,9 +7,17 @@
 # - If users configure a domain name, the client tries HTTPS (443) first and
 #   falls back to HTTP (80).
 #
-# IMPORTANT: Do NOT 301-redirect POST /rustdesk-wallpapers/upload from HTTP to
-# HTTPS (301 turns POST into GET and drops the JPEG body). Serve these two
-# locations directly inside both your HTTP (80) and HTTPS (443) server blocks.
+# IMPORTANT:
+# 1. Do NOT 301-redirect POST /rustdesk-wallpapers/upload from HTTP to HTTPS
+#    (301 turns POST into GET and drops the JPEG body).
+# 2. If your relay server ALREADY hosts other Nginx sites on port 80/443, do NOT
+#    create a duplicate server {} block; save the two location blocks below into
+#    /etc/nginx/snippets/rustdesk-wallpapers-locations.conf and `include` it inside
+#    your existing matching HTTP (80) and HTTPS (443) server {} blocks.
+# 3. Quick self-check after `sudo nginx -t && sudo systemctl reload nginx`:
+#      curl -i -X POST http://<RELAY_IP>/rustdesk-wallpapers/upload
+#    Expected: HTTP 400 {"error":"invalid headers"} (if you get HTTP 405, your
+#    Nginx route is not matching this location yet).
 
 server {
     listen 80;

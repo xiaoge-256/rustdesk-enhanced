@@ -29,6 +29,7 @@ KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
 DEFAULT_KEY_FILES = (
     "/opt/rustdesk-relay/data/id_ed25519.pub",
+    "/opt/rustdesk/data/id_ed25519.pub",
     "/opt/rustdesk-server/data/id_ed25519.pub",
     "/opt/rustdesk/id_ed25519.pub",
     "/var/lib/rustdesk-server/id_ed25519.pub",

@@ -198,7 +198,10 @@ cargo test --lib --features flutter,hwcodec,vram wallpaper_sync
 - **壁纸同步（跟随用户自建中转服，无需重新编译客户端）**：
   1. 客户端会严格按用户在「设置 → 网络」填写的 `中继服务器 (relay-server)`（留空时回退 `ID 服务器 (custom-rendezvous-server)`）动态推导壁纸上传与拉取地址（裸 IP 自动走 `http://<IP>/rustdesk-wallpapers/...`，域名优先 `https://` 并回退 `http://`；未配置自建中转服时不发出任何网络请求）；
   2. 上传鉴权 HMAC 密钥自动基于用户填写的中转 `Key`（`id_ed25519.pub`）确定性派生：`sha256("rustdesk-wp-hmac-v1:" + key.trim())`；
-  3. 只需在您的自建中转服务器上部署 `server-setup/wallpaper-svc/server.py`（默认自动读取 `/opt/rustdesk-relay/data/id_ed25519.pub` 同一把公钥）并按 `nginx-wallpaper.conf.example` 配置 Nginx 路由即可开箱生效。
+  3. 只需在您的自建中转服务器上部署 `server-setup/wallpaper-svc/server.py`（自动探测 `/opt/rustdesk-relay/data/id_ed25519.pub`、`/opt/rustdesk/data/id_ed25519.pub` 等常见路径，也可通过 `WALLPAPER_RELAY_KEY_FILE` 指定）并按 `nginx-wallpaper.conf.example` 配置 Nginx 路由即可开箱生效。
+  4. **常见部署防踩坑提示**：
+     - **已有 Nginx 站点防 `405`**：若中转服 80/443 端口已有其他网站，请将 `location = /rustdesk-wallpapers/upload` 与 `location ^~ /rustdesk-wallpapers/` 提取为独立 snippet 并 `include` 到匹配该 IP/域名的现有 `server {}` 块内（切勿对 `/upload` 做 301 跳转）；部署后运行 `curl -i -X POST http://<RELAY_IP>/rustdesk-wallpapers/upload` 应返回 `400 {"error":"invalid headers"}`（若返回 `405` 说明 Nginx 路由未命中）。
+     - **公钥只读权限**：若 `rustdesk-wallpaper.service` 以 `www-data` 运行，请确认 `sudo -u www-data test -r <路径>/id_ed25519.pub` 返回成功（同时确保私钥 `id_ed25519` 始终保持 `chmod 600`）。
 - **自托管 Ed25519 签名热更新（可选）**：
   1. 生成自己的 Ed25519 密钥对，将 32 字节公钥写入 `src/update_metadata.rs` 的 `TRUSTED_CUSTOM_UPDATE_KEYS`；
   2. 编译 Rust 核心时设置 `RUSTDESK_CUSTOM_UPDATE_BASE_URL=https://<YOUR_DOMAIN>/rustdesk-updates/`；
