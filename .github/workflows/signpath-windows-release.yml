@@ -1,0 +1,158 @@
+name: Windows Release Build & SignPath Code Signing
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      signing-policy:
+        description: 'SignPath signing policy slug (e.g. release-signing or test-signing)'
+        required: false
+        default: 'release-signing'
+        type: string
+      create-github-release:
+        description: 'Publish signed Windows binaries to GitHub Release (tags always publish)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  # Stage 1: Reproducible build on GitHub-hosted runners via the standard workflow
+  build:
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      test-packages: true
+      upload-artifact: false
+      publish-update-metadata: false
+
+  # Stage 2: Submit Windows x64 artifacts (.exe + .msi) to SignPath Foundation
+  sign-windows:
+    name: Sign Windows x64 via SignPath
+    needs: build
+    runs-on: windows-2022
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORG_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rustdesk-enhanced' }}
+      SIGNPATH_ARTIFACT_CFG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-x64-installer' }}
+      SIGNPATH_POLICY: ${{ inputs.signing-policy || vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+    steps:
+      - name: Download unsigned Windows x64 packages
+        uses: actions/download-artifact@v4
+        with:
+          name: rustdesk-test-windows-x86_64-unsigned
+          path: unsigned-windows
+
+      - name: Verify unsigned artifacts exist
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path unsigned-windows -File | Where-Object { $_.Extension -in '.exe', '.msi' }
+          if ($files.Count -eq 0) { throw "No Windows .exe or .msi found in unsigned-windows/" }
+          $files | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Package unsigned Windows binaries for SignPath
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path sign-input | Out-Null
+          Compress-Archive -Path "unsigned-windows\*.exe", "unsigned-windows\*.msi" -DestinationPath "sign-input\windows-x64-unsigned.zip" -Force
+          Get-FileHash -LiteralPath "sign-input\windows-x64-unsigned.zip" -Algorithm SHA256
+
+      - name: Upload immutable artifact for SignPath provenance
+        id: upload-for-signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpath-input-windows-x64
+          path: sign-input/windows-x64-unsigned.zip
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Check SignPath configuration
+        id: signpath-ready
+        shell: pwsh
+        run: |
+          $ready = (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORG_ID))
+          echo "ready=$($ready.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $ready) {
+            Write-Warning "SIGNPATH_API_TOKEN secret or SIGNPATH_ORGANIZATION_ID variable is not configured yet. Skipping signing and publishing unsigned test artifacts only."
+          }
+
+      - name: Submit signing request to SignPath.io
+        if: steps.signpath-ready.outputs.ready == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CFG }}
+          github-artifact-id: ${{ steps.upload-for-signing.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed-raw
+
+      - name: Extract and verify Authenticode signatures
+        if: steps.signpath-ready.outputs.ready == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path signed-windows | Out-Null
+          $zips = Get-ChildItem -Path signed-raw -Filter *.zip -Recurse
+          if ($zips.Count -gt 0) {
+            foreach ($z in $zips) {
+              Expand-Archive -LiteralPath $z.FullName -DestinationPath signed-windows -Force
+            }
+          } else {
+            Get-ChildItem -Path signed-raw -File -Recurse | Copy-Item -Destination signed-windows -Force
+          }
+
+          $binaries = Get-ChildItem -Path signed-windows -File | Where-Object { $_.Extension -in '.exe', '.msi' }
+          if ($binaries.Count -eq 0) { throw "No signed .exe or .msi produced by SignPath" }
+
+          foreach ($bin in $binaries) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $bin.FullName
+            Write-Host "$($bin.Name): Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject) Timestamp=$($sig.TimeStamperCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode verification failed for $($bin.Name): $($sig.Status) ($($sig.StatusMessage))"
+            }
+          }
+
+          $hashes = foreach ($bin in $binaries) {
+            $h = (Get-FileHash -LiteralPath $bin.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($bin.Name)"
+          }
+          $hashes | Set-Content -LiteralPath "signed-windows\SHA256SUMS.txt" -Encoding ascii
+          Get-Content "signed-windows\SHA256SUMS.txt"
+
+      - name: Upload verified signed Windows x64 release artifacts
+        if: steps.signpath-ready.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustdesk-windows-x64-signed
+          path: signed-windows/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish signed Windows binaries to GitHub Release
+        if: steps.signpath-ready.outputs.ready == 'true' && (startsWith(github.ref, 'refs/tags/v') || inputs.create-github-release == true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $exe = Get-ChildItem -Path signed-windows -Filter 'rustdesk-*.exe' | Select-Object -First 1
+            $m = [regex]::Match($exe.Name, '^rustdesk-([0-9]+\.[0-9]+\.[0-9]+)')
+            if (-not $m.Success) { throw "Cannot infer version tag from $($exe.Name)" }
+            $tag = "v$($m.Groups[1].Value)"
+          }
+          if (-not (gh release view $tag --repo ${{ github.repository }} 2>$null)) {
+            gh release create $tag --repo ${{ github.repository }} --title "RustDesk Enhanced $tag" --notes "Signed Windows x64 binaries built via GitHub Actions and signed by SignPath Foundation.`n`nFree code signing provided by SignPath.io, certificate by SignPath Foundation."
+          }
+          gh release upload $tag --repo ${{ github.repository }} signed-windows/*.exe signed-windows/*.msi signed-windows/SHA256SUMS.txt --clobber
