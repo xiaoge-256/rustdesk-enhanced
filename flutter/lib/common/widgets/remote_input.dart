@@ -12,6 +12,7 @@ import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 
 import './gestures.dart';
+import './mobile_pointer_tracker.dart';
 
 class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
@@ -93,7 +94,7 @@ class RawTouchGestureDetectorRegion extends StatefulWidget {
 ///     HoldDrag (double-tap hold) -> left hold drag at cursor
 ///     TwoFingerTap -> right click at cursor
 class _RawTouchGestureDetectorRegionState
-    extends State<RawTouchGestureDetectorRegion> {
+    extends State<RawTouchGestureDetectorRegion> with WidgetsBindingObserver {
   static const Duration _kLongPressDragDuration = Duration(milliseconds: 300);
 
   Offset _cacheLongPressPosition = Offset(0, 0);
@@ -116,17 +117,11 @@ class _RawTouchGestureDetectorRegionState
   Offset? _lastLongPressMovePos;
   Offset _doubleFinerTapPosition = Offset.zero;
 
-  // Modern zero-slop raw single-finger pointer movement for mobile pointer mode.
-  // Eliminates ScaleGestureRecognizer's 18dp deadzone and arena lag so even small
-  // fine-aiming finger moves glide smoothly at full native touch rate.
-  static const double _kRawPointerStartSlop = 4.0;
-  final Map<int, Offset> _activeRawPointers = <int, Offset>{};
-  int? _rawPrimaryPointer;
-  Offset? _rawPrimaryDownPos;
-  bool _rawPointerMultiTouchTainted = false;
-  bool _rawPointerMoved = false;
-  bool _prevGestureMovedPointer = false;
-  int _lastRawPointerMoveEndMs = 0;
+  // Resilient zero-slop raw single-finger pointer tracker for mobile pointer mode.
+  // Eliminates ScaleGestureRecognizer's 18dp deadzone and arena lag while
+  // self-healing stale pointers, accidental palm brushes, and missed PointerDown.
+  final MobileRawPointerTracker _rawPointerTracker =
+      MobileRawPointerTracker(startSlop: 4.0);
 
   // For mouse mode, we need to block the events when the cursor is in a blocked area.
   // So we need to cache the last tap down position.
@@ -142,7 +137,12 @@ class _RawTouchGestureDetectorRegionState
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
 
   @override
-  void dispose() {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _releaseStuckDragStates() {
     if (_longPressLeftDragActive) {
       _longPressLeftDragActive = false;
       _lastLongPressMovePos = null;
@@ -150,33 +150,51 @@ class _RawTouchGestureDetectorRegionState
         inputModel.sendMouse('up', MouseButtons.left);
       }
     }
+    if (_holdDragPressed) {
+      _holdDragPressed = false;
+      if (!inputModel.relativeMouseMode.value) {
+        inputModel.sendMouse('up', MouseButtons.left);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      _rawPointerTracker.reset();
+      _releaseStuckDragStates();
+      ffi.cursorModel.blockEvents = false;
+      isSpecialHoldDragActive = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _rawPointerTracker.reset();
+    _releaseStuckDragStates();
     super.dispose();
   }
 
   void _onRawPointerDown(PointerDownEvent e) {
     if (!kTouchBasedDeviceKinds.contains(e.kind)) return;
-    _activeRawPointers[e.pointer] = e.localPosition;
-    if (_activeRawPointers.length == 1) {
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      _prevGestureMovedPointer =
-          _rawPointerMoved && (nowMs - _lastRawPointerMoveEndMs) < 350;
-      _rawPrimaryPointer = e.pointer;
-      _rawPrimaryDownPos = e.localPosition;
-      _rawPointerMultiTouchTainted = false;
-      _rawPointerMoved = false;
-    } else {
-      _rawPointerMultiTouchTainted = true;
-      _rawPrimaryPointer = null;
-    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _rawPointerTracker.onPointerDown(e.pointer, e.localPosition, nowMs);
   }
 
   void _onRawPointerMove(BuildContext context, PointerMoveEvent e) {
     if (!kTouchBasedDeviceKinds.contains(e.kind)) return;
-    final prev = _activeRawPointers[e.pointer];
-    _activeRawPointers[e.pointer] = e.localPosition;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final result = _rawPointerTracker.onPointerMove(
+      pointer: e.pointer,
+      localPosition: e.localPosition,
+      isDown: e.down,
+      nowMs: nowMs,
+    );
     if (!isMobile || handleTouch || inputModel.isViewOnly) return;
-    if (_rawPointerMultiTouchTainted || _activeRawPointers.length != 1) return;
-    if (e.pointer != _rawPrimaryPointer || prev == null) return;
+    if (result == null) return;
     if (_longPressLeftDragActive ||
         _holdDragPressed ||
         isSpecialHoldDragActive) {
@@ -185,44 +203,29 @@ class _RawTouchGestureDetectorRegionState
     if (ffi.cursorModel.shouldBlock(e.localPosition.dx, e.localPosition.dy)) {
       return;
     }
-    Offset delta;
-    if (!_rawPointerMoved) {
-      final downPos = _rawPrimaryDownPos ?? prev;
-      if ((e.localPosition - downPos).distance < _kRawPointerStartSlop) {
-        return;
-      }
-      _rawPointerMoved = true;
+    if (result.justStartedMoving) {
       final offset = ffi.cursorModel.offset;
       final visible = ffi.cursorModel.getVisibleRect().inflate(1);
       final size = MediaQueryData.fromView(View.of(context)).size;
       if (!visible.contains(Offset(offset.dx, offset.dy))) {
         ffi.cursorModel.move(size.width / 2, size.height / 2);
       }
-      // Preserve initial motion instead of swallowing slop distance.
-      delta = e.localPosition - downPos;
-    } else {
-      delta = e.localPosition - prev;
     }
-    if (delta == Offset.zero) return;
     if (inputModel.relativeMouseMode.value) {
-      inputModel.sendMobileRelativeMouseMove(delta.dx, delta.dy);
+      inputModel.sendMobileRelativeMouseMove(result.delta.dx, result.delta.dy);
     } else {
-      ffi.cursorModel.updatePan(delta, e.localPosition, false);
+      ffi.cursorModel.updatePan(result.delta, e.localPosition, false);
     }
   }
 
   void _onRawPointerEnd(PointerEvent e) {
     if (!kTouchBasedDeviceKinds.contains(e.kind)) return;
-    _activeRawPointers.remove(e.pointer);
-    if (_activeRawPointers.isEmpty) {
-      if (_rawPointerMoved) {
-        _lastRawPointerMoveEndMs = DateTime.now().millisecondsSinceEpoch;
-      }
-      _rawPrimaryPointer = null;
-      _rawPrimaryDownPos = null;
-      _rawPointerMultiTouchTainted = false;
-      // Keep _rawPointerMoved until next pointer down so onTap/onLongPressStart
-      // firing right after pointer up know the cursor moved.
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final allUp = _rawPointerTracker.onPointerEnd(e.pointer, nowMs);
+    if (allUp) {
+      // Self-heal invariant: once all fingers have left the screen, neither
+      // long-press drag nor hold-drag can remain active.
+      _releaseStuckDragStates();
     }
   }
 
@@ -306,7 +309,7 @@ class _RawTouchGestureDetectorRegionState
     if (!handleTouch) {
       // If the user moved the pointer (even a small 5-17dp fine-aiming slide),
       // suppress accidental click on finger lift.
-      if (isMobile && _rawPointerMoved) {
+      if (isMobile && _rawPointerTracker.movedInCurrentGesture) {
         return;
       }
       // Cannot use `_lastTapDownDetails` because Flutter calls `onTapUp` before `onTap`, clearing the cached details.
@@ -348,16 +351,16 @@ class _RawTouchGestureDetectorRegionState
     }
     // Check if the position is in a blocked area when using the mouse mode.
     if (!handleTouch) {
-      if (isMobile && _rawPointerMoved) {
+      if (isMobile && _rawPointerTracker.movedInCurrentGesture) {
         return;
       }
       if (shouldBlockMouseModeEvent()) {
         return;
       }
-      if (isMobile && _prevGestureMovedPointer) {
+      if (isMobile && _rawPointerTracker.prevGestureMoved) {
         // Previous gesture was a small fine-aiming pointer slide (< 18dp), so this
         // tap is actually a single click after aiming, not a double click.
-        _prevGestureMovedPointer = false;
+        _rawPointerTracker.consumePrevGestureMoved();
         await inputModel.tap(MouseButtons.left);
         widget.onMobileRemoteTap?.call();
         return;
@@ -395,6 +398,8 @@ class _RawTouchGestureDetectorRegionState
     }
     if (ffiModel.isPeerMobile && handleTouch) {
       await inputModel.tapUp(MouseButtons.left);
+    } else {
+      await _endLongPressLeftDrag();
     }
   }
 
@@ -421,7 +426,7 @@ class _RawTouchGestureDetectorRegionState
     if (isSpecialHoldDragActive || _holdDragPressed) {
       return;
     }
-    if (isMobile && !handleTouch && _rawPointerMoved) {
+    if (isMobile && !handleTouch && _rawPointerTracker.movedInCurrentGesture) {
       // Finger already moved past fine-aim threshold -> cursor movement, not stationary long-press.
       return;
     }
@@ -572,6 +577,9 @@ class _RawTouchGestureDetectorRegionState
     }
     final mobile = isWeb ? !isWebDesktop : isMobile;
     if (mobile && !ffiModel.touchMode) {
+      // Mobile pointer mode already provides 300ms long-press drag and floating
+      // left-button hold; prevent tap-then-slide from hijacking cursor movement.
+      if (isMobile) return;
       if (isSpecialHoldDragActive || _longPressLeftDragActive) return;
       if (!inputModel.keyboardPerm ||
           inputModel.isViewCamera ||

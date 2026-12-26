@@ -3617,28 +3617,29 @@ class CursorModel with ChangeNotifier {
     final frameTop = _displayOriginY;
     final frameBottom = _displayOriginY + rect.height;
 
-    final newPos = InputModel.getPointInRemoteRect(
-        false,
-        parent.target?.ffiModel.pi.platform,
-        kPointerEventKindMouse,
-        kMouseEventTypeDefault,
-        _x + dx,
-        _y + dy,
-        rect,
-        buttons: kPrimaryButton);
-    if (newPos == null) {
+    final minX = rect.left;
+    final maxX = (rect.left + rect.width) -
+        (parent.target?.ffiModel.pi.platform == kPeerPlatformWindows ? 0 : 1);
+    final minY = rect.top;
+    final maxY = (rect.top + rect.height) -
+        (parent.target?.ffiModel.pi.platform == kPeerPlatformWindows ? 0 : 1);
+    if (maxX < minX || maxY < minY) {
       return;
     }
 
     final prevX = _x;
     final prevY = _y;
-    if (newPos.x == prevX && newPos.y == prevY) {
+    // Clamp directly into display bounds so corner swipes or resolution/monitor
+    // switches never return null and stall mobile pointer movement.
+    final nextX = (_x + dx).clamp(minX, maxX).toDouble();
+    final nextY = (_y + dy).clamp(minY, maxY).toDouble();
+    if (nextX == prevX && nextY == prevY) {
       return;
     }
 
     final panScreenX = computeAxisEdgePanScreen(
       cur: prevX,
-      target: newPos.x,
+      target: nextX,
       visMin: r.left,
       visMax: r.right,
       frameMin: frameLeft,
@@ -3647,7 +3648,7 @@ class CursorModel with ChangeNotifier {
     );
     final panScreenY = computeAxisEdgePanScreen(
       cur: prevY,
-      target: newPos.y,
+      target: nextY,
       visMin: r.top,
       visMax: r.bottom,
       frameMin: frameTop,
@@ -3656,8 +3657,8 @@ class CursorModel with ChangeNotifier {
     );
 
     _lastLocalPointerMoveMs = DateTime.now().millisecondsSinceEpoch;
-    _x = newPos.x;
-    _y = newPos.y;
+    _x = nextX;
+    _y = nextY;
     if (panScreenX != 0) {
       parent.target?.canvasModel.panX(panScreenX);
     }

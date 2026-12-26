@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.14 线上最新</span>
+        <span id="topVersionText">v1.5.15 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.14</strong>
+              <strong id="winVersion">v1.5.15</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">1bcc86e0ee0b5e642f797052147c77798e0f299780bdeee8c6087ab702523d38</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">ae2c893265eb11d9b5cf44c6fa4c0c5ab75cd6caea0e14725461f254314372ff</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.14/rustdesk-1.5.14-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.15/rustdesk-1.5.15-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.14</strong>
+              <strong id="apkVersion">v1.5.15</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">faec4f6cf8788e9c7e50ef591e9ab554bd95bac130e495f5435f3f17f9411509</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">5afbf07c0a176e2b26a148b8d875f1f2ecaf9ff0979bb439b5b49085c0dd8737</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.14/rustdesk-1.5.14-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.15/rustdesk-1.5.15-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -2519,8 +2519,20 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
-            <span class="ver-num">v1.5.14</span>
+            <span class="ver-num">v1.5.15</span>
             <span class="ver-tag">当前最新</span>
+          </div>
+          <ul>
+            <li>彻底修复移动端远控过程中鼠标突然断触/移不动的问题：重构自愈式指针追踪器（自动回收丢失 <code>PointerUp</code> 的幽灵指针、误触第二指/手掌抬起 90ms 无跳变自动续滑、漏 <code>PointerDown</code> 自动接管）。</li>
+            <li>修复 <code>HoldTapMoveGestureRecognizer</code> 劫持点击后滑动及取消时泄漏拖拽锁导致鼠标永久卡死的问题，全指抬起与前后台切换强制自愈拖拽与屏蔽状态。</li>
+            <li>优化移动端光标边界移动为直接坐标钳制，消除到达屏幕角落或切换分辨率/显示器后鼠标停滞的问题。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.14</span>
+            <span class="ver-tag">自动横屏与语音输入</span>
           </div>
           <ul>
             <li>新增远控时手机传感器自动横竖屏切换（即使系统关闭“自动旋转”，横拿手机也会自动切横屏），并保留控制中心手动「旋转屏幕」切换。</li>
@@ -2600,20 +2612,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.14",
-      published_at: "2026-12-26T09:00:38Z",
+      version: "1.5.15",
+      published_at: "2026-12-26T11:03:14Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.14-x64-install.exe",
-          size: 25577984,
-          sha256: "1bcc86e0ee0b5e642f797052147c77798e0f299780bdeee8c6087ab702523d38"
+          file_name: "rustdesk-1.5.15-x64-install.exe",
+          size: 25585664,
+          sha256: "ae2c893265eb11d9b5cf44c6fa4c0c5ab75cd6caea0e14725461f254314372ff"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.14-arm64.apk",
-          size: 30095144,
-          sha256: "faec4f6cf8788e9c7e50ef591e9ab554bd95bac130e495f5435f3f17f9411509"
+          file_name: "rustdesk-1.5.15-arm64.apk",
+          size: 30098697,
+          sha256: "5afbf07c0a176e2b26a148b8d875f1f2ecaf9ff0979bb439b5b49085c0dd8737"
         }
       ]
     };
@@ -2636,7 +2648,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.14";
+      const ver = meta.version || "1.5.15";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

@@ -680,6 +680,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void _openControlCenter() {
     if (!_showControlDrawer) {
       _closeSystemKeyboard();
+    } else {
+      gFFI.cursorModel.blockEvents = false;
+      isSpecialHoldDragActive = false;
     }
     setState(() {
       _showControlDrawer = !_showControlDrawer;
@@ -786,6 +789,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 _orientationResizeTimer =
                                     Timer(const Duration(milliseconds: 180), () {
                                   if (!mounted) return;
+                                  gFFI.cursorModel.blockEvents = false;
+                                  isSpecialHoldDragActive = false;
                                   gFFI.dialogManager
                                       .resetMobileActionsOverlay(ffi: gFFI);
                                   gFFI.canvasModel.updateViewStyle();
