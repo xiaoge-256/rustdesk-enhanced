@@ -7,19 +7,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Persists both synced Windows system wallpapers (from optional self-hosted wallpaper service) and
-/// lightweight live-session desktop thumbnails per peer ID so the Modern
-/// "可控设备" card list and device detail page display real computer wallpapers.
+import '../../models/platform_model.dart';
+
+/// Persists both synced Windows system wallpapers (from the user's configured
+/// self-hosted relay/ID server) and lightweight live-session desktop thumbnails
+/// per peer ID so the device list and detail page display real computer wallpapers.
 class PeerThumbnailStore {
   PeerThumbnailStore._();
-
-  /// Optional self-hosted wallpaper sync base URL injected via
-  /// `--dart-define=RUSTDESK_WALLPAPER_BASE_URL=https://your-domain/rustdesk-wallpapers`.
-  /// Leave empty to disable remote wallpaper fetching (local Windows direct-read still works).
-  static const String _kWallpaperBaseUrl = String.fromEnvironment(
-    'RUSTDESK_WALLPAPER_BASE_URL',
-    defaultValue: '',
-  );
 
   static final ValueNotifier<int> version = ValueNotifier<int>(0);
   static final Map<String, File?> _wallpaperCache = <String, File?>{};
@@ -30,6 +24,7 @@ class PeerThumbnailStore {
 
   static String? _thumbDirPath;
   static String? _wallpaperDirPath;
+  static String _lastServerSignature = '';
 
   static String _sanitizeId(String peerId) =>
       peerId.replaceAll(RegExp(r'[^0-9A-Za-z_-]'), '');
@@ -41,9 +36,94 @@ class PeerThumbnailStore {
     return sha256.convert(utf8.encode('rustdesk-wp-v1:$clean')).toString();
   }
 
-  static String wallpaperUrlForId(String peerId) => _kWallpaperBaseUrl.isEmpty
-      ? ''
-      : '$_kWallpaperBaseUrl/${deviceKeyForId(peerId)}.jpg';
+  static bool _isIpLiteral(String host) {
+    final bare = host.startsWith('[') && host.endsWith(']')
+        ? host.substring(1, host.length - 1)
+        : host;
+    return InternetAddress.tryParse(bare) != null;
+  }
+
+  static List<String> resolveWallpaperBaseUrlsFromConfig({
+    required String relayServer,
+    required String idServer,
+  }) {
+    final raw = relayServer.trim().isNotEmpty ? relayServer : idServer;
+    final first = raw
+        .split(RegExp(r'[,;]'))
+        .map((s) => s.trim())
+        .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    if (first.isEmpty) return const <String>[];
+
+    final lower = first.toLowerCase();
+    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+      final idx = first.indexOf('://');
+      final scheme = lower.substring(0, idx);
+      final rest = first.substring(idx + 3);
+      final authority = rest.split('/').first.trim();
+      if (authority.isEmpty) return const <String>[];
+      return <String>['$scheme://$authority/rustdesk-wallpapers'];
+    }
+
+    final withoutPath = first.split('/').first.trim();
+    if (withoutPath.isEmpty) return const <String>[];
+
+    String host;
+    if (withoutPath.startsWith('[')) {
+      final closeIdx = withoutPath.indexOf(']');
+      if (closeIdx <= 1) return const <String>[];
+      host = withoutPath.substring(0, closeIdx + 1);
+    } else if (':'.allMatches(withoutPath).length > 1) {
+      if (InternetAddress.tryParse(withoutPath) == null) {
+        return const <String>[];
+      }
+      host = '[$withoutPath]';
+    } else {
+      final colonIdx = withoutPath.lastIndexOf(':');
+      if (colonIdx > 0 &&
+          RegExp(r'^\d+$').hasMatch(withoutPath.substring(colonIdx + 1))) {
+        host = withoutPath.substring(0, colonIdx).trim();
+      } else {
+        host = withoutPath;
+      }
+    }
+
+    if (host.isEmpty) return const <String>[];
+    if (_isIpLiteral(host)) {
+      return <String>['http://$host/rustdesk-wallpapers'];
+    }
+    return <String>[
+      'https://$host/rustdesk-wallpapers',
+      'http://$host/rustdesk-wallpapers',
+    ];
+  }
+
+  /// Resolves candidate wallpaper base URLs strictly from the user's configured
+  /// relay/ID server (`relay-server`, falling back to `custom-rendezvous-server`).
+  /// Returns an empty list when using public servers (no remote wallpaper requests).
+  static List<String> resolveWallpaperBaseUrls() {
+    try {
+      final relay = bind.mainGetOptionSync(key: 'relay-server');
+      final idServer = bind.mainGetOptionSync(key: 'custom-rendezvous-server');
+      return resolveWallpaperBaseUrlsFromConfig(
+        relayServer: relay,
+        idServer: idServer,
+      );
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
+  static List<String> wallpaperUrlsForId(String peerId) {
+    final bases = resolveWallpaperBaseUrls();
+    if (bases.isEmpty) return const <String>[];
+    final key = deviceKeyForId(peerId);
+    return bases.map((b) => '$b/$key.jpg').toList(growable: false);
+  }
+
+  static String wallpaperUrlForId(String peerId) {
+    final urls = wallpaperUrlsForId(peerId);
+    return urls.isEmpty ? '' : urls.first;
+  }
 
   static Future<String?> _ensureThumbDir() async {
     if (_thumbDirPath != null) return _thumbDirPath;
@@ -131,17 +211,31 @@ class PeerThumbnailStore {
     return null;
   }
 
-  /// Fetches the peer's latest Windows system wallpaper from optional self-hosted wallpaper service using
-  /// conditional HTTP ETag (`If-None-Match`) so unchanged wallpapers cost 0 bytes.
+  /// Fetches the peer's latest Windows system wallpaper from the user's configured
+  /// self-hosted relay server using conditional HTTP ETag (`If-None-Match`).
   static Future<bool> syncRemoteWallpaper(
     String peerId, {
     bool force = false,
   }) async {
     final key = _sanitizeId(peerId);
     if (key.isEmpty) return false;
+    final bases = resolveWallpaperBaseUrls();
+    if (bases.isEmpty) return false;
+    final deviceKey = deviceKeyForId(key);
+    final urls = bases
+        .map((b) => '$b/$deviceKey.jpg')
+        .toList(growable: false);
+
+    final sig = bases.first;
+    final serverChanged = sig != _lastServerSignature;
+    if (serverChanged) {
+      _lastServerSignature = sig;
+      _lastSyncMs.clear();
+    }
+
     final now = DateTime.now().millisecondsSinceEpoch;
     final prev = _lastSyncMs[key] ?? 0;
-    if (!force && now - prev < 20000) return false;
+    if (!force && !serverChanged && now - prev < 20000) return false;
     if (_inFlightSync.contains(key)) return false;
 
     _inFlightSync.add(key);
@@ -154,7 +248,9 @@ class PeerThumbnailStore {
       final etagFile = File('$wpDir/$key.etag');
 
       String? cachedEtag;
-      if (await target.exists() && (await target.length()) > 256) {
+      if (!serverChanged &&
+          await target.exists() &&
+          (await target.length()) > 256) {
         _wallpaperCache[key] = target;
         if (await etagFile.exists()) {
           final raw = (await etagFile.readAsString()).trim();
@@ -163,50 +259,60 @@ class PeerThumbnailStore {
       }
 
       client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      final req = await client
-          .getUrl(Uri.parse(wallpaperUrlForId(key)))
-          .timeout(const Duration(seconds: 8));
-      if (cachedEtag != null) {
-        req.headers.set(HttpHeaders.ifNoneMatchHeader, cachedEtag);
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 8));
+      for (final url in urls) {
+        try {
+          final req = await client
+              .getUrl(Uri.parse(url))
+              .timeout(const Duration(seconds: 8));
+          if (cachedEtag != null) {
+            req.headers.set(HttpHeaders.ifNoneMatchHeader, cachedEtag);
+          }
+          final resp = await req.close().timeout(const Duration(seconds: 8));
 
-      if (resp.statusCode == HttpStatus.notModified) {
-        await resp.drain<void>();
-        return false;
-      }
-      if (resp.statusCode != HttpStatus.ok) {
-        await resp.drain<void>();
-        return false;
-      }
+          if (resp.statusCode == HttpStatus.notModified) {
+            await resp.drain<void>();
+            return false;
+          }
+          if (resp.statusCode != HttpStatus.ok) {
+            await resp.drain<void>();
+            continue;
+          }
 
-      final chunks = <int>[];
-      await for (final c in resp) {
-        chunks.addAll(c);
-        if (chunks.length > 300 * 1024) {
-          return false;
+          final chunks = <int>[];
+          var tooLarge = false;
+          await for (final c in resp) {
+            chunks.addAll(c);
+            if (chunks.length > 300 * 1024) {
+              tooLarge = true;
+              break;
+            }
+          }
+          if (tooLarge ||
+              chunks.length < 256 ||
+              chunks[0] != 0xFF ||
+              chunks[1] != 0xD8 ||
+              chunks[2] != 0xFF) {
+            continue;
+          }
+
+          final tmp = File('$wpDir/$key.jpg.tmp');
+          await tmp.writeAsBytes(chunks, flush: true);
+          await tmp.rename(target.path);
+
+          final newEtag = resp.headers.value(HttpHeaders.etagHeader);
+          if (newEtag != null && newEtag.trim().isNotEmpty) {
+            await etagFile.writeAsString(newEtag.trim(), flush: true);
+          }
+
+          _wallpaperCache[key] = target;
+          FileImage(target).evict();
+          version.value++;
+          return true;
+        } catch (_) {
+          continue;
         }
       }
-      if (chunks.length < 256 ||
-          chunks[0] != 0xFF ||
-          chunks[1] != 0xD8 ||
-          chunks[2] != 0xFF) {
-        return false;
-      }
-
-      final tmp = File('$wpDir/$key.jpg.tmp');
-      await tmp.writeAsBytes(chunks, flush: true);
-      await tmp.rename(target.path);
-
-      final newEtag = resp.headers.value(HttpHeaders.etagHeader);
-      if (newEtag != null && newEtag.trim().isNotEmpty) {
-        await etagFile.writeAsString(newEtag.trim(), flush: true);
-      }
-
-      _wallpaperCache[key] = target;
-      FileImage(target).evict();
-      version.value++;
-      return true;
+      return false;
     } catch (_) {
       return false;
     } finally {

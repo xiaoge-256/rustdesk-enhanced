@@ -79,10 +79,10 @@
 
 ### 运行单元测试验证
 ```bash
-# 1. Flutter 手势、边缘推屏、快捷键与 I-Beam 光标单元测试
+# 1. Flutter 手势、边缘推屏、壁纸解析、快捷键与 I-Beam 光标单元测试
 cd flutter
 flutter pub get
-flutter test test/mobile_gestures_test.dart test/remote_shortcuts_test.dart test/cursor_ibeam_test.dart test/mobile_orientation_and_ime_test.dart test/mobile_pointer_resilience_test.dart
+flutter test test/mobile_gestures_test.dart test/remote_shortcuts_test.dart test/cursor_ibeam_test.dart test/mobile_orientation_and_ime_test.dart test/mobile_pointer_resilience_test.dart test/wallpaper_url_resolver_test.dart
 
 # 2. Rust 零积压呈现闸门与壁纸同步单元测试
 cd ..
@@ -91,15 +91,12 @@ cargo test --lib wallpaper_sync
 ```
 
 ### 可选：启用自托管壁纸同步与 Ed25519 应用内热更新
-本开源版本默认**不向任何第三方服务器发起壁纸同步或自定义更新请求**。如需为您自己的团队启用，可在编译期通过环境变量注入自有服务参数：
+本开源版本默认**不向任何第三方服务器发起壁纸同步或自定义更新请求**：
 
-- **壁纸同步（可选）**：
-  1. 参考 `server-setup/wallpaper-svc/` 部署您自己的 HTTPS 壁纸同步服务并生成强随机 `WALLPAPER_HMAC_SECRET`；
-  2. 编译 Windows Rust 核心时设置环境变量：
-     - `RUSTDESK_WALLPAPER_UPLOAD_URL=https://<YOUR_DOMAIN>/rustdesk-wallpapers/upload`
-     - `RUSTDESK_WALLPAPER_HMAC_SECRET=<YOUR_RANDOM_SECRET>`
-  3. 编译 Flutter 客户端时附加参数：
-     - `--dart-define=RUSTDESK_WALLPAPER_BASE_URL=https://<YOUR_DOMAIN>/rustdesk-wallpapers`
+- **壁纸同步（跟随用户自建中转服，无需重新编译客户端）**：
+  1. 客户端会严格按用户在「设置 → 网络」填写的 `中继服务器 (relay-server)`（留空时回退 `ID 服务器 (custom-rendezvous-server)`）动态推导壁纸上传与拉取地址（裸 IP 自动走 `http://<IP>/rustdesk-wallpapers/...`，域名优先 `https://` 并回退 `http://`；未配置自建中转服时不发出任何网络请求）；
+  2. 上传鉴权 HMAC 密钥自动基于用户填写的中转 `Key`（`id_ed25519.pub`）确定性派生：`sha256("rustdesk-wp-hmac-v1:" + key.trim())`；
+  3. 只需在您的自建中转服务器上部署 `server-setup/wallpaper-svc/server.py`（通过 `WALLPAPER_RELAY_KEY_FILE=/opt/rustdesk-server/data/id_ed25519.pub` 自动读取同一把公钥）并按 `nginx-wallpaper.conf.example` 配置 Nginx 路由即可开箱生效。
 - **自托管 Ed25519 签名热更新（可选）**：
   1. 生成自己的 Ed25519 密钥对，将 32 字节公钥写入 `src/update_metadata.rs` 的 `TRUSTED_CUSTOM_UPDATE_KEYS`；
   2. 编译 Rust 核心时设置 `RUSTDESK_CUSTOM_UPDATE_BASE_URL=https://<YOUR_DOMAIN>/rustdesk-updates/`；

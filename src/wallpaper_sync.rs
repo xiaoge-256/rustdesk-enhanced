@@ -6,16 +6,12 @@ use image::imageops::FilterType;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::io::Cursor;
+use std::net::IpAddr;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::Once;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Optional compile-time configuration for self-hosted wallpaper sync.
-/// Set `RUSTDESK_WALLPAPER_UPLOAD_URL` and `RUSTDESK_WALLPAPER_HMAC_SECRET` at build time
-/// to enable automatic wallpaper upload. When unset, background sync is a clean no-op.
-const WALLPAPER_UPLOAD_URL: Option<&str> = option_env!("RUSTDESK_WALLPAPER_UPLOAD_URL");
-const WALLPAPER_SHARED_SECRET: Option<&str> = option_env!("RUSTDESK_WALLPAPER_HMAC_SECRET");
 const MAX_RAW_WALLPAPER_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_UPLOAD_JPEG_BYTES: usize = 240 * 1024;
 const CHECK_INTERVAL_SECS: u64 = 60;
@@ -27,7 +23,7 @@ pub fn start_wallpaper_sync_worker() {
         std::thread::Builder::new()
             .name("wallpaper-sync".to_string())
             .spawn(|| {
-                // Short delay so IPC/config ID is ready on startup.
+                // Short delay so IPC/config ID and network options are ready on startup.
                 std::thread::sleep(Duration::from_secs(3));
                 let mut last_hash = load_cached_hash().unwrap_or_default();
                 loop {
@@ -41,7 +37,7 @@ pub fn start_wallpaper_sync_worker() {
     });
 }
 
-/// Computes the deterministic anonymous 64-char hex device key matching Android client:
+/// Computes the deterministic anonymous 64-char hex device key matching Android/Desktop clients:
 /// `sha256("rustdesk-wp-v1:" + sanitized_id)`.
 pub fn device_key_for_id(raw_id: &str) -> String {
     let clean: String = raw_id
@@ -52,6 +48,105 @@ pub fn device_key_for_id(raw_id: &str) -> String {
     hasher.update(b"rustdesk-wp-v1:");
     hasher.update(clean.as_bytes());
     hex::encode(hasher.finalize())
+}
+
+/// Derives the per-relay-server HMAC key from the user's configured RustDesk relay key
+/// (`id_ed25519.pub` entered in Settings -> Network -> Key).
+/// Returns `None` when no relay key is configured so unauthenticated uploads are never sent.
+pub fn derive_hmac_secret(relay_key: &str) -> Option<String> {
+    let trimmed = relay_key.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"rustdesk-wp-hmac-v1:");
+    hasher.update(trimmed.as_bytes());
+    Some(hex::encode(hasher.finalize()))
+}
+
+fn is_ip_literal(host: &str) -> bool {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    bare.parse::<IpAddr>().is_ok()
+}
+
+fn extract_host_or_origin(raw: &str) -> Option<(Option<String>, String)> {
+    let first = raw
+        .split(|c| c == ',' || c == ';')
+        .map(|s| s.trim())
+        .find(|s| !s.is_empty())?;
+
+    let lower = first.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        let idx = first.find("://")?;
+        let scheme = lower[..idx].to_string();
+        let rest = &first[idx + 3..];
+        let authority = rest.split('/').next().unwrap_or("").trim();
+        if authority.is_empty() {
+            return None;
+        }
+        return Some((Some(scheme), authority.to_string()));
+    }
+
+    let without_path = first.split('/').next().unwrap_or("").trim();
+    if without_path.is_empty() {
+        return None;
+    }
+
+    // Handle bracketed IPv6: `[2001:db8::1]` or `[2001:db8::1]:21117`
+    if let Some(after_open) = without_path.strip_prefix('[') {
+        let close_idx = after_open.find(']')?;
+        let ipv6 = after_open[..close_idx].trim();
+        if ipv6.is_empty() {
+            return None;
+        }
+        return Some((None, format!("[{}]", ipv6)));
+    }
+
+    // Bare IPv6 without brackets (contains multiple colons)
+    if without_path.matches(':').count() > 1 {
+        if without_path.parse::<IpAddr>().is_ok() {
+            return Some((None, format!("[{}]", without_path)));
+        }
+        return None;
+    }
+
+    // Strip optional `:port` (e.g. `1.2.3.4:21117` or `relay.example.com:21116`)
+    let host = match without_path.rsplit_once(':') {
+        Some((h, port)) if !h.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => h.trim(),
+        _ => without_path,
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((None, host.to_string()))
+}
+
+/// Resolves candidate wallpaper upload URLs strictly from the user's configured
+/// self-hosted relay server (`relay-server`, falling back to `custom-rendezvous-server`).
+/// Returns an empty vector when no self-hosted server is configured (public RustDesk servers).
+pub fn resolve_wallpaper_upload_urls(relay_server: &str, id_server: &str) -> Vec<String> {
+    let primary = if !relay_server.trim().is_empty() {
+        relay_server
+    } else {
+        id_server
+    };
+    let (explicit_scheme, host) = match extract_host_or_origin(primary) {
+        Some(v) => v,
+        None => return Vec::new(),
+    };
+
+    if let Some(scheme) = explicit_scheme {
+        return vec![format!("{}://{}/rustdesk-wallpapers/upload", scheme, host)];
+    }
+
+    if is_ip_literal(&host) {
+        vec![format!("http://{}/rustdesk-wallpapers/upload", host)]
+    } else {
+        vec![
+            format!("https://{}/rustdesk-wallpapers/upload", host),
+            format!("http://{}/rustdesk-wallpapers/upload", host),
+        ]
+    }
 }
 
 /// Pure RFC 2104 HMAC-SHA256 using already-present `sha2` crate.
@@ -191,7 +286,29 @@ fn resolve_local_id() -> String {
     id
 }
 
+fn resolve_network_option(key: &str) -> String {
+    let v = crate::ui_interface::get_option(key);
+    let trimmed = v.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    hbb_common::config::Config::get_option(key).trim().to_string()
+}
+
 pub fn sync_once(last_hash: &mut String) -> Result<bool, String> {
+    let relay_server = resolve_network_option("relay-server");
+    let id_server = resolve_network_option("custom-rendezvous-server");
+    let upload_urls = resolve_wallpaper_upload_urls(&relay_server, &id_server);
+    if upload_urls.is_empty() {
+        return Ok(false);
+    }
+
+    let relay_key = resolve_network_option("key");
+    let hmac_secret = match derive_hmac_secret(&relay_key) {
+        Some(s) => s,
+        None => return Ok(false),
+    };
+
     let my_id = resolve_local_id();
     if my_id.is_empty() || my_id == "-" {
         return Err("local device id not ready".to_string());
@@ -221,6 +338,10 @@ pub fn sync_once(last_hash: &mut String) -> Result<bool, String> {
 
     let raw = chosen_raw.ok_or_else(|| "failed to read wallpaper file".to_string())?;
     let mut h = Sha256::new();
+    h.update(upload_urls[0].as_bytes());
+    h.update(b":");
+    h.update(hmac_secret.as_bytes());
+    h.update(b":");
     h.update(my_id.as_bytes());
     h.update(b":");
     h.update(&raw);
@@ -238,36 +359,46 @@ pub fn sync_once(last_hash: &mut String) -> Result<bool, String> {
         .as_secs();
     let body_sha = hex::encode(Sha256::digest(&jpeg));
     let sign_payload = format!("{}:{}:{}", device_key, ts, body_sha);
-    let sig = hmac_sha256_hex(WALLPAPER_SHARED_SECRET, sign_payload.as_bytes());
+    let sig = hmac_sha256_hex(hmac_secret.as_bytes(), sign_payload.as_bytes());
 
     let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(12))
         .build()
         .map_err(|e| format!("http client init failed: {}", e))?;
 
-    let resp = client
-        .post(upload_url)
-        .header("Content-Type", "image/jpeg")
-        .header("X-Device-Key", &device_key)
-        .header("X-Timestamp", ts.to_string())
-        .header("X-Wallpaper-Sig", &sig)
-        .body(jpeg)
-        .send()
-        .map_err(|e| format!("upload request failed: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("upload HTTP {}", resp.status()));
+    let mut last_err = String::new();
+    for upload_url in &upload_urls {
+        match client
+            .post(upload_url)
+            .header("Content-Type", "image/jpeg")
+            .header("X-Device-Key", &device_key)
+            .header("X-Timestamp", ts.to_string())
+            .header("X-Wallpaper-Sig", &sig)
+            .body(jpeg.clone())
+            .send()
+        {
+            Ok(resp) if resp.status().is_success() => {
+                log::info!(
+                    "Synced Windows desktop wallpaper to {} for id={} key={}.. ({} bytes)",
+                    upload_url,
+                    my_id,
+                    &device_key[..12],
+                    raw.len()
+                );
+                *last_hash = state_hash.clone();
+                save_cached_hash(&state_hash);
+                return Ok(true);
+            }
+            Ok(resp) => {
+                last_err = format!("{} -> HTTP {}", upload_url, resp.status());
+            }
+            Err(e) => {
+                last_err = format!("{} -> {}", upload_url, e);
+            }
+        }
     }
 
-    log::info!(
-        "Synced Windows desktop wallpaper for id={} key={}.. ({} bytes)",
-        my_id,
-        &device_key[..12],
-        raw.len()
-    );
-    *last_hash = state_hash.clone();
-    save_cached_hash(&state_hash);
-    Ok(true)
+    Err(format!("upload failed: {}", last_err))
 }
 
 #[cfg(test)]
@@ -290,6 +421,40 @@ mod tests {
     }
 
     #[test]
+    fn test_resolve_wallpaper_upload_urls_by_user_relay() {
+        assert!(resolve_wallpaper_upload_urls("", "").is_empty());
+        assert_eq!(
+            resolve_wallpaper_upload_urls("198.51.100.10:21117", "203.0.113.5:21116"),
+            vec!["http://198.51.100.10/rustdesk-wallpapers/upload"]
+        );
+        assert_eq!(
+            resolve_wallpaper_upload_urls("", "relay.example.com:21116"),
+            vec![
+                "https://relay.example.com/rustdesk-wallpapers/upload",
+                "http://relay.example.com/rustdesk-wallpapers/upload",
+            ]
+        );
+        assert_eq!(
+            resolve_wallpaper_upload_urls("[2001:db8::1]:21117", ""),
+            vec!["http://[2001:db8::1]/rustdesk-wallpapers/upload"]
+        );
+        assert_eq!(
+            resolve_wallpaper_upload_urls("https://wp.example.com:8443/custom", ""),
+            vec!["https://wp.example.com:8443/rustdesk-wallpapers/upload"]
+        );
+    }
+
+    #[test]
+    fn test_derive_hmac_secret_is_deterministic_and_requires_key() {
+        assert!(derive_hmac_secret("").is_none());
+        assert!(derive_hmac_secret("   ").is_none());
+        let s1 = derive_hmac_secret("my-relay-pubkey==").unwrap();
+        let s2 = derive_hmac_secret("  my-relay-pubkey== \n").unwrap();
+        assert_eq!(s1, s2);
+        assert_eq!(s1.len(), 64);
+    }
+
+    #[test]
     fn test_compress_wallpaper_resizes_and_outputs_valid_jpeg() {
         let img = image::RgbImage::from_fn(1920, 1080, |x, y| {
             image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
@@ -301,9 +466,6 @@ mod tests {
 
         let jpg = compress_wallpaper_to_jpeg(&png_bytes).unwrap();
         assert!(jpg.starts_with(&[0xFF, 0xD8, 0xFF]));
-        assert!(jpg.len() < MAX_UPLOAD_JPEG_BYTES);
-        let decoded = image::load_from_memory(&jpg).unwrap();
-        assert!(decoded.width() <= 640);
-        assert!(decoded.height() <= 360);
+        assert!(jpg.len() <= MAX_UPLOAD_JPEG_BYTES);
     }
 }

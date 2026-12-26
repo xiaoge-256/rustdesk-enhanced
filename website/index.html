@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.15 线上最新</span>
+        <span id="topVersionText">v1.5.16 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.15</strong>
+              <strong id="winVersion">v1.5.16</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">ae2c893265eb11d9b5cf44c6fa4c0c5ab75cd6caea0e14725461f254314372ff</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">b7ce548032bdcf55d157244cb5259f937a1fa68773887b1df7809949a55e22b4</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.15/rustdesk-1.5.15-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.16/rustdesk-1.5.16-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.15</strong>
+              <strong id="apkVersion">v1.5.16</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">5afbf07c0a176e2b26a148b8d875f1f2ecaf9ff0979bb439b5b49085c0dd8737</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">9309746cb61c32697bf935a425ce0ca07c18c5488bb69441727bc6eb3cc3dc3a</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.15/rustdesk-1.5.15-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.16/rustdesk-1.5.16-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -2394,21 +2394,40 @@ docker logs --tail 20 rustdesk-hbbr
           </div>
           <pre class="code-pre" id="pre-wallpaper"><code>#!/usr/bin/env python3
 """
-【进阶可选】私有化跨端壁纸同步微服务端（Python 标准库零依赖）
-说明：仅监听 127.0.0.1:18791，通过 Nginx 反代暴露上传与 ETag 静态拉取接口。
-环境变量：
-  WALLPAPER_STORAGE_DIR  图片存储目录（默认 /var/www/rustdesk-wallpapers）
-  WALLPAPER_HMAC_SECRET  自定义高强度共享密钥（切勿使用默认值）
+【进阶可选】私有化跨端壁纸同步微服务端（Python 标准库零依赖，与客户端开箱对齐）
+说明：
+  1. 请部署在您的自建 hbbs/hbbr 中转服务器上（仅监听 127.0.0.1:18791，通过 Nginx 反代暴露）。
+  2. v1.5.16+ 客户端自动跟随用户在「设置 → 网络」填写的中继服务器（留空时回退 ID 服务器）地址，
+     并基于同一把中转公钥（id_ed25519.pub）自动派生 HMAC 密钥，无需重新编译客户端！
+环境变量（优先级从高到低）：
+  WALLPAPER_RELAY_KEY_FILE  id_ed25519.pub 路径（默认 /opt/rustdesk-relay/data/id_ed25519.pub）
+  WALLPAPER_RELAY_KEY       直接填入 id_ed25519.pub 公钥字符串
+  WALLPAPER_HMAC_SECRET     可选显式覆盖 HMAC 密钥
+  WALLPAPER_STORAGE_DIR     图片存储目录（默认 /var/www/rustdesk-wallpapers）
 """
 import hashlib, hmac, os, re, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 STORAGE_DIR = Path(os.environ.get("WALLPAPER_STORAGE_DIR", "/var/www/rustdesk-wallpapers"))
-SECRET = os.environ.get("WALLPAPER_HMAC_SECRET", "&lt;YOUR_HMAC_SECRET&gt;").encode("utf-8")
 MAX_BYTES = 256 * 1024  # 单张 640x360 压缩壁纸上限 256KB
 SKEW_SECS = 600         # 防重放时间窗口 ±10 分钟
 KEY_RE = re.compile(r"^[0-9a-f]{64}$")  # 匿名摘要：sha256("rustdesk-wp-v1:" + device_id)
+
+def derive_hmac_secret(relay_key: str) -&gt; str:
+    return hashlib.sha256(f"rustdesk-wp-hmac-v1:{relay_key.strip()}".encode("utf-8")).hexdigest()
+
+def load_secret() -&gt; bytes:
+    if os.environ.get("WALLPAPER_HMAC_SECRET", "").strip():
+        return os.environ["WALLPAPER_HMAC_SECRET"].strip().encode("utf-8")
+    if os.environ.get("WALLPAPER_RELAY_KEY", "").strip():
+        return derive_hmac_secret(os.environ["WALLPAPER_RELAY_KEY"]).encode("utf-8")
+    key_file = Path(os.environ.get("WALLPAPER_RELAY_KEY_FILE", "/opt/rustdesk-relay/data/id_ed25519.pub"))
+    if key_file.is_file():
+        return derive_hmac_secret(key_file.read_text(encoding="utf-8")).encode("utf-8")
+    raise SystemExit("请设置 WALLPAPER_RELAY_KEY_FILE 或 WALLPAPER_RELAY_KEY")
+
+SECRET = load_secret()
 
 class WallpaperHandler(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -2430,7 +2449,8 @@ class WallpaperHandler(BaseHTTPRequestHandler):
             return self._send(415, b'{"error":"jpeg only"}')
 
         body_hash = hashlib.sha256(body).hexdigest()
-        msg = f"{dev_key}\n{ts_raw}\n{body_hash}".encode("utf-8")
+        # 与客户端 Rust 端保持一致：冒号分隔 "{device_key}:{timestamp}:{body_sha256}"
+        msg = f"{dev_key}:{ts_raw}:{body_hash}".encode("utf-8")
         expected = hmac.new(SECRET, msg, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, sig):
             return self._send(403, b'{"error":"bad signature"}')
@@ -2451,7 +2471,9 @@ class WallpaperHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ThreadingHTTPServer(("127.0.0.1", 18791), WallpaperHandler).serve_forever()
 
-# ---------------- 配套 Nginx 路由片段（放到您的 HTTPS server {} 块内） ----------------
+# ---------------- 配套 Nginx 路由片段（放到中转服务器 HTTP 80 / HTTPS 443 server {} 块内） ----------------
+# 提示：裸 IP 中转服客户端默认访问 HTTP 80；域名中转服优先 HTTPS 443 并自动回退 HTTP 80。
+# 切勿对 POST /rustdesk-wallpapers/upload 做 301 重定向（301 会将 POST 转为 GET 丢弃图片）。
 # location = /rustdesk-wallpapers/upload {
 #     client_max_body_size 300k;
 #     proxy_pass http://127.0.0.1:18791/upload;
@@ -2519,8 +2541,20 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
-            <span class="ver-num">v1.5.15</span>
+            <span class="ver-num">v1.5.16</span>
             <span class="ver-tag">当前最新</span>
+          </div>
+          <ul>
+            <li>彻底移除壁纸上传与拉取地址硬编码及私人密钥：双端自动跟随用户在「设置 → 网络」填写的自建中继服务器（留空时回退 ID 服务器）动态推导壁纸服务地址，使用官方公共服务器时不发起任何壁纸请求。</li>
+            <li>上传鉴权 HMAC 密钥自动基于用户填写的中转公钥 <code>Key</code>（<code>id_ed25519.pub</code>）确定性派生（<code>sha256("rustdesk-wp-hmac-v1:" + key)</code>），在中转服部署配套 <code>server.py</code> 后无需重新编译客户端即可开箱使用私有壁纸同步。</li>
+            <li>兼容裸 IPv4/IPv6 中转服（自动走 HTTP 80）与域名中转服（优先 HTTPS 443 并自动回退 HTTP 80），切换中转服务器或更换 Key 后自动重传并刷新缓存。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
+            <span class="ver-num">v1.5.15</span>
+            <span class="ver-tag">鼠标防断触修复</span>
           </div>
           <ul>
             <li>彻底修复移动端远控过程中鼠标突然断触/移不动的问题：重构自愈式指针追踪器（自动回收丢失 <code>PointerUp</code> 的幽灵指针、误触第二指/手掌抬起 90ms 无跳变自动续滑、漏 <code>PointerDown</code> 自动接管）。</li>
@@ -2612,20 +2646,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.15",
-      published_at: "2026-12-26T11:03:14Z",
+      version: "1.5.16",
+      published_at: "2026-12-26T13:14:43Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.15-x64-install.exe",
-          size: 25585664,
-          sha256: "ae2c893265eb11d9b5cf44c6fa4c0c5ab75cd6caea0e14725461f254314372ff"
+          file_name: "rustdesk-1.5.16-x64-install.exe",
+          size: 25589760,
+          sha256: "b7ce548032bdcf55d157244cb5259f937a1fa68773887b1df7809949a55e22b4"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.15-arm64.apk",
-          size: 30098697,
-          sha256: "5afbf07c0a176e2b26a148b8d875f1f2ecaf9ff0979bb439b5b49085c0dd8737"
+          file_name: "rustdesk-1.5.16-arm64.apk",
+          size: 30100092,
+          sha256: "9309746cb61c32697bf935a425ce0ca07c18c5488bb69441727bc6eb3cc3dc3a"
         }
       ]
     };
@@ -2648,7 +2682,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.15";
+      const ver = meta.version || "1.5.16";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;
@@ -2849,29 +2883,30 @@ if __name__ == "__main__":
 
 ## 0. 我的服务器参数（执行前请按我提供的真实值替换）
 - 服务器公网 IP：\`<YOUR_SERVER_IP>\`
-- HTTPS 域名：\`<YOUR_DOMAIN>\`（已配置 SSL 证书与 Nginx）
-- 壁纸同步共享密钥：\`<YOUR_HMAC_SECRET>\`（如未提供，请用 \`openssl rand -hex 24\` 自动生成）
+- 域名（可选，若用纯 IP 可留空）：\`<YOUR_DOMAIN_OR_IP>\`
+- 壁纸同步密钥：无需手动设置，\`server.py\` 会自动读取中转服 \`/opt/rustdesk-relay/data/id_ed25519.pub\` 派生 \`sha256("rustdesk-wp-hmac-v1:" + pubkey)\`，与 v1.5.16+ 客户端「设置 → 网络 → Key」自动对齐！
 
 ## 1. Linux 内核低延迟调优 & 防火墙
 1. 写入 \`/etc/sysctl.d/99-rustdesk-lowlatency.conf\` 并应用：开启 \`fq + bbr\`、16MB UDP/TCP 套接字缓冲、关闭 \`tcp_slow_start_after_idle\`、设置 \`tcp_notsent_lowat = 16384\`。
-2. 放行 TCP \`21115-21119\` 与 UDP \`21116\`，并用 \`ss -tulnp\` 确认端口监听。
+2. 放行 TCP \`21115-21119\`、UDP \`21116\` 以及 HTTP \`80\`（域名场景同步放行 HTTPS \`443\`），并用 \`ss -tulnp\` 确认端口监听。
 
 ## 2. 部署自建 hbbs / hbbr 中继
-1. 在 \`/opt/rustdesk-relay\` 部署 \`hbbs -r <YOUR_DOMAIN>:21117 -k _\` 与 \`hbbr -k _\`（\`network_mode: host\`，数据持久化至 \`/opt/rustdesk-relay/data\`）。
+1. 在 \`/opt/rustdesk-relay\` 部署 \`hbbs -r <YOUR_DOMAIN_OR_IP>:21117 -k _\` 与 \`hbbr -k _\`（\`network_mode: host\`，数据持久化至 \`/opt/rustdesk-relay/data\`）。
 2. 提取公钥 \`id_ed25519.pub\`（严禁打印私钥），输出客户端「设置 → 网络 → ID/中继服务器」填写参数。
 
-## 3. 部署私有壁纸同步微服务端（零第三方依赖）
+## 3. 部署私有壁纸同步微服务端（零第三方依赖 · 无需重编译客户端）
 1. 在 \`/opt/rustdesk-wallpaper-svc/server.py\` 写入 Python \`ThreadingHTTPServer\` 服务，仅监听 \`127.0.0.1:18791\`：
-   - 处理 \`POST /upload\`，严格校验 \`X-Device-Key\`（64 位小写 hex）、\`X-Timestamp\`（±600s 防重放）、\`X-Wallpaper-Sig\`（HMAC-SHA256）、JPEG 魔数 \`0xFFD8\` 与大小 \`<= 256KB\`；
+   - 启动时通过 \`WALLPAPER_RELAY_KEY_FILE=/opt/rustdesk-relay/data/id_ed25519.pub\` 读取中转公钥并派生 \`sha256("rustdesk-wp-hmac-v1:" + pubkey.strip())\` 作为 HMAC 密钥；
+   - 处理 \`POST /upload\`，严格校验 \`X-Device-Key\`（64 位小写 hex）、\`X-Timestamp\`（±600s 防重放）、\`X-Wallpaper-Sig\`（HMAC-SHA256，载荷为冒号分隔 \`{dev_key}:{ts}:{body_sha256}\`）、JPEG 魔数 \`0xFFD8\` 与大小 \`<= 256KB\`；
    - 校验通过后写入临时文件并 \`os.replace\` 原子落盘至 \`/var/www/rustdesk-wallpapers/<device_key>.jpg\`。
-2. 创建 systemd 服务 \`rustdesk-wallpaper.service\`（以普通用户运行、通过 \`Environment\` 注入 \`WALLPAPER_HMAC_SECRET\`、\`Restart=always\`），启动并设置开机自启。
-3. 在不影响现有网站路由的前提下，先备份 Nginx 配置，向 \`https://<YOUR_DOMAIN>\` 对应的 \`server {}\` 块增量添加：
+2. 创建 systemd 服务 \`rustdesk-wallpaper.service\`（确保运行用户对 \`id_ed25519.pub\` 有只读权限、对 \`/var/www/rustdesk-wallpapers\` 有写权限，设置 \`Restart=always\`），启动并设为开机自启。
+3. 在不影响现有网站路由的前提下，先备份 Nginx 配置，向本机 HTTP 80（以及域名对应的 HTTPS 443，切勿对 \`/rustdesk-wallpapers/upload\` 做 301 重定向）\`server {}\` 块增量添加：
    - \`location = /rustdesk-wallpapers/upload\`（\`client_max_body_size 300k\` 反代至 \`http://127.0.0.1:18791/upload\`）
    - \`location ^~ /rustdesk-wallpapers/\`（\`alias /var/www/rustdesk-wallpapers/;\`、\`autoindex off;\`、\`etag on;\`、\`Cache-Control: no-cache\`）
 4. 执行 \`sudo nginx -t && sudo systemctl reload nginx\` 生效。
 
 ## 4. 端到端自检验收
-1. 用合法 HMAC 签名上传一张测试 JPEG 至 \`https://<YOUR_DOMAIN>/rustdesk-wallpapers/upload\`，验证返回 \`200 {"ok":true}\`，再访问对应静态 URL 验证 \`200\` 与 \`ETag\` 头，测完清理测试图片；
+1. 用基于 \`id_ed25519.pub\` 派生的合法 HMAC 签名上传一张测试 JPEG 至 \`http(s)://<YOUR_DOMAIN_OR_IP>/rustdesk-wallpapers/upload\`，验证返回 \`200 {"ok":true}\`，再访问对应静态 URL 验证 \`200\` 与 \`ETag\` 头，测完清理测试图片；
 2. 用错误签名验证返回 \`403\`；
 3. 验证原有站点首页仍为 \`HTTP 200\`，且 \`hbbs\`/\`hbbr\` 与 \`rustdesk-wallpaper.service\` 全部 \`active (running)\`。`
     };
