@@ -27,7 +27,7 @@ import '../utils/mobile_remote_bridge.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/peer_thumbnail_store.dart';
-import '../widgets/uu_remote_controls.dart';
+import '../widgets/mobile_remote_controls.dart';
 
 final initText = '1' * 1024;
 
@@ -103,7 +103,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showMouseButtons = true;
   bool _avoidCutout = true;
   bool _showVirtualKeyboard = false;
-  UuKeyboardTab _keyboardTab = UuKeyboardTab.ime;
+  MobileKeyboardTab _keyboardTab = MobileKeyboardTab.ime;
   bool _showGameOverlay = false;
   MobileRemoteOrientationMode _orientationMode =
       MobileRemoteOrientationMode.auto;
@@ -568,7 +568,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _showGestureHelp = false;
       _showGameOverlay = false;
       _showControlDrawer = false;
-      _keyboardTab = UuKeyboardTab.ime;
+      _keyboardTab = MobileKeyboardTab.ime;
       _showVirtualKeyboard = true;
     });
     openKeyboard();
@@ -919,7 +919,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     _showEdit = false;
                                     _showGestureHelp = false;
                                     _showGameOverlay = false;
-                                    _keyboardTab = UuKeyboardTab.pcKeyboard;
+                                    _keyboardTab = MobileKeyboardTab.pcKeyboard;
                                     _showVirtualKeyboard =
                                         !_showVirtualKeyboard;
                                   });
@@ -934,7 +934,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                       _showEdit = false;
                                       _showGestureHelp = false;
                                       _showGameOverlay = false;
-                                      _keyboardTab = UuKeyboardTab.ime;
+                                      _keyboardTab = MobileKeyboardTab.ime;
                                       _showVirtualKeyboard = true;
                                     });
                                   }),
@@ -1012,7 +1012,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           Positioned(
             top: 10,
             left: 10,
-            child: UuMobileLatencyPill(
+            child: MobileLatencyPill(
               ffi: gFFI,
               onTap: _openControlCenter,
             ),
@@ -1065,7 +1065,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             !inputModel.isViewOnly &&
             !inputModel.isViewCamera)
           Positioned.fill(
-            child: UuMobileGameOverlay(
+            child: MobileGameOverlay(
               inputModel: inputModel,
               onClose: () => setState(() => _showGameOverlay = false),
             ),
@@ -1080,7 +1080,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               showGestureHelp: _showGestureHelp);
         }),
         Positioned.fill(
-          child: UuMobileMouseOverlays(
+          child: MobileMouseOverlays(
             ffi: gFFI,
             inputModel: inputModel,
             showMouseButtons: _showMouseButtons,
@@ -1096,7 +1096,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             left: 0,
             right: 0,
             bottom: 0,
-            child: UuMobileVirtualKeyboard(
+            child: MobileVirtualKeyboard(
               ffi: gFFI,
               inputModel: inputModel,
               initialTab: _keyboardTab,
@@ -1121,7 +1121,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
         if (!_showControlDrawer)
           Positioned.fill(
-            child: UuMobileFloatingBall(
+            child: MobileFloatingBall(
               ffi: gFFI,
               keyboardOpen: _showVirtualKeyboard,
               gameOverlayOpen: _showGameOverlay,
@@ -1130,7 +1130,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
         if (_showControlDrawer)
           Positioned.fill(
-            child: UuMobileRightControlDrawer(
+            child: MobileRightControlDrawer(
               ffi: gFFI,
               inputModel: inputModel,
               showBottomBar: _showBar,
