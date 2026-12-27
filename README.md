@@ -61,16 +61,28 @@
 | :---: | :---: |
 | ![Android 官方原版横屏延迟监测](docs/screenshots/07-android-land-latency-original.jpg) | ![Android 增强版横屏延迟胶囊](docs/screenshots/07-android-land-latency-enhanced.jpg) |
 
-> **客观实测说明**：以上两张延迟图均在**同一台 4K (`3840×2160`) 宿主机 + Android 模拟器同机环回**环境下运行同一份 60Hz 毫秒时钟基准窗口实拍。因同机直连网络 RTT 仅为 `0–1 ms`，且模拟器对 4K H265 视频存在软解上限，双方在此模拟器环境下均受限于 `4 fps`（宿主机与模拟器同框时钟差约 `461–466 ms`）。在**真实手机硬件解码 + 自建 BBR 中转或公网高波动链路**下，本增强版的「零积压呈现闸门（解码全帧防花屏、丢弃陈旧队列帧UI上传）」与「自动协商 60fps + IDR 关键帧即时清队」机制才能充分发挥低延迟高帧率优势。
+> **客观实测说明（v1.5.19 真机纯公网中转实测）**：
+> 在**同一台 4K (`3840×2160@30Hz`) 混合双显卡 Windows 宿主机 + Android 骁龙真机（强制纯公网中转，不走局域网直连）** 运行同一份 60Hz 动态毫秒时钟基准页实拍对比：
+>
+> | 指标 | 官方原版 `v1.5.5` | 增强版 `v1.5.18`（修 DXGI/TUN） | **增强版 `v1.5.19`（5 项全落地）** |
+> | --- | --- | --- | --- |
+> | **纯公网中转实时帧率** | `3.3 fps` | `7.3 fps` | **`13–23 fps`**（4~7 倍提升，解码器上限解锁至 `60 fps`） |
+> | **纯公网中转 RTT 延迟** | `95 ms` | `64.7 ms` | **`34–56 ms`**（逼近公网物理 ping 下限） |
+> | **端到端视觉时钟滞后** | `558 ms` | `425 ms` | **`142–213 ms`（均值 `179 ms`，降幅 -68%）** |
+> | **宿主机抓屏与编码** | 4K CPU GDI 软抓 | 4K VRAM `hevc_qsv` | **D3D11 GPU VPP 4K→1080p 显存零拷贝 + VRAM `hevc_qsv`** |
+> | **Android 解码与渲染** | CPU 33MB RGBA 拷贝 | CPU 33MB RGBA 拷贝 | **`MediaCodec → SurfaceTexture` 真 GPU 零拷贝硬解直出** |
 
 ---
 
 ## 二、相比官方原版 RustDesk 的核心增强
 
-### 1. 零积压低延迟渲染管线（Rust 核心）
-- **零积压呈现闸门（`src/client/presentation.rs`）**：解码线程始终解码全部参考帧以防止参考链断裂花屏；当解码队列中已有更新帧等待时自动跳过陈旧中间帧的 UI 纹理上传，并以 `16ms`（~60fps）作为保底间隔防止高负载饿死。
-- **IDR 关键帧即时清队 & 低积压快刷 & 快速回升限流（`src/client.rs` & `src/client/io_loop.rs`）**：收到新关键帧立即清空历史积压旧帧；低延迟模式下队列容忍上限收紧至 `4` 帧、刷新冷却由 `10s` 缩短至 `3s`；将解码帧率统计重构为**逐帧非对称 EWMA 滑动平均**（单帧毛刺自动钳制且 0.13s 内快速回弹），并优化 `fps_control`（取消中继 8 折惩罚、过载仅温和步降 25% 不腰斩、队列清空 2–3 秒内平滑试探爬回满血 `60fps`）。
-- **60fps 智能协商（`src/client.rs` & `src/common.rs`）**：默认开启低延迟渲染选项（`allow-low-latency-rendering`）；连入自建中转服务器或 P2P 直连时自动放开并协商 `60fps`。
+### 1. 零积压与真 GPU 零拷贝低延迟管线（Rust + D3D11 VPP + Android MediaCodec）
+- **编码端 D3D11 GPU VPP 自适应下采样（`libs/scrap/src/dxgi/mod.rs`、`src/server/video_service.rs`、`src/server/video_qos.rs`）**：Windows 4K/2K 宿主机在仅连接兼容移动端（`Android >= v1.5.19`）时，通过 `ID3D11VideoProcessor` 显存零拷贝缩放至 `<=1920×1080` 再送 `VRamEncoder`（逻辑坐标仍保持 1:1 映射、公网带宽直降 75%；桌面端或旧版本客户端连入时自动无缝切回原生分辨率）。
+- **Android `MediaCodec → SurfaceTexture` 真 GPU 零拷贝硬解直出（`AndroidHardwareVideoDecoder.kt`、`libs/scrap/src/android/ffi.rs`、`src/client.rs`、`remote_page.dart`）**：压缩 H.264/H.265 NAL 字节流经 JNI 直喂 Android `MediaCodec`（自动启用 API 30+ `KEY_LOW_LATENCY=1` 与厂商低延迟扩展，不支持时两阶段自动降级为标准零拷贝 `Surface` 模式），每帧排空输出缓冲只渲染最新帧并直出至 Flutter `Texture(textureId)`，彻底消除每帧 33MB 4K RGBA CPU 搬运与 `decodeImageFromPixels` 瓶颈；失败/录屏/VP9/AV1 自动无缝回退兼容路径。
+- **公网 WebRTC/UDP + TURN 中转与 350ms 并发竞速（`src/common.rs`、`src/client.rs`、`src/rendezvous_mediator.rs`、`server-setup/02-setup-coturn-udp.sh`）**：低延迟模式下自建服务器默认放开 WebRTC/UDP，并基于用户填写的中继地址与 `Key` 自动以 RFC 2104 `HMAC-SHA256` 派生 `coturn` STUN/TURN 凭据；强制中转模式内置 350ms TURN-vs-TCP 并发竞速，未开放 3478 防火墙时秒切 TCP `hbbr` 不卡顿。
+- **键鼠控制通道隔离 & 零排队优先调度（`src/server/connection.rs`、`src/client/io_loop.rs`）**：服务端发视频帧前优先排空所有控制/光标/TestDelay 消息，拥塞时安全快进跳过积压旧帧到最新关键帧；客户端事件循环启用 `biased;` 优先发键鼠并自动合并连续纯鼠标移动事件。
+- **双显卡 DXGI 自动恢复 & 虚拟 TUN 网卡规避（`src/platform/windows.rs`、`src/rendezvous_mediator.rs`）**：Windows 服务拉起桌面进程前自动识别 Intel 核显 + 独显混合架构并配置省电核显优先，避免 `DXGI DuplicateOutput` 返回 `0x887a0004` 退化为 CPU GDI 抓屏；局域网直连自动跳过 `198.18.0.0/15` 等虚拟 TUN 网卡改绑真实物理 LAN IPv4。
+- **抗抖动快速恢复 QoS & 零积压呈现闸门（`src/server/video_qos.rs`、`src/client/presentation.rs`）**：起步即 `30 fps`、随机抖动容忍阈 `220 ms`、拥塞恢复首包半步回弹次包满血；客户端逐帧非对称 EWMA 统计与 `60 fps` 智能协商。
 
 ### 2. 双端极简界面与电脑真实壁纸展示
 - **Windows 桌面端（`flutter/lib/desktop/widgets/modern_desktop_shell.dart`）**：冰川白极简双栏布局、侧边栏自动去重本机条目、本机卡片零延迟直读 Windows 实际渲染桌面壁纸（`%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`，每 15 秒感知变更自动刷新），并支持可选的自托管远端壁纸同步。
@@ -96,8 +108,9 @@
 ├── src/                        # Rust 核心源码（低延迟呈现闸门、观看模式硬拦截、可选壁纸同步、可选自托管更新）
 ├── flutter/                    # Flutter 双端 UI、移动端手势/控制中心、单元测试
 ├── libs/                       # RustDesk 基础依赖子 crate
-├── server-setup/               # ★ 自建低延迟中转服务器一键配置（Linux BBR + hbbs/hbbr + Key 教程 + 可选壁纸服务）
+├── server-setup/               # ★ 自建低延迟中转服务器一键配置（Linux BBR + coturn UDP/TURN + hbbs/hbbr + Key 教程 + 可选壁纸服务）
 │   ├── 01-low-latency-sysctl.sh
+│   ├── 02-setup-coturn-udp.sh
 │   ├── docker-compose.yml
 │   ├── 03-relay-key-guide.sh
 │   └── wallpaper-svc/          # 零依赖 Python 壁纸同步微服务端 + Nginx / systemd 示例
@@ -123,7 +136,12 @@
    docker compose up -d
    bash 03-relay-key-guide.sh
    ```
-3. **客户端填写中转 Key**：
+3. **（可选，强烈推荐）一键部署 `coturn` 公网 UDP/WebRTC TURN 中转**：
+   ```bash
+   sudo bash server-setup/02-setup-coturn-udp.sh
+   ```
+   并在云厂商安全组放行 **`UDP/TCP 3478`** 与 **`UDP 49152–65535`**。客户端（`>= v1.5.19`）会自动根据您填写的中继地址与 `Key` 派生同一份 `HMAC-SHA256` 凭据，无需手动配置 `ice-servers` 即可在公网中转时优先走抗丢包 UDP/WebRTC 链路（若未部署或端口未放行，350ms 内自动无缝回退 TCP `hbbr`）。
+4. **客户端填写中转 Key**：
    复制脚本输出的 `id_ed25519.pub` 公钥整行内容（**切勿填写私钥 `id_ed25519`**），在 Windows / Android 客户端 **「设置 → 网络 → ID/中继服务器」** 中填入您的 `ID 服务器`、`中继服务器` 与 `Key` 即可。
 
 ---
@@ -157,7 +175,7 @@ Fork 本仓库后，直接进入 **Actions → `RustDesk Windows and Android tes
 ```powershell
 # 首次构建加 -InstallDependencies 自动按根目录 vcpkg.json 安装 x64-windows-static 依赖
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDependencies
-# 产物输出至：dist/rustdesk-1.5.17-x64-install.exe
+# 产物输出至：dist/rustdesk-1.5.19-x64-install.exe
 ```
 
 #### 2. 编译 Android arm64-v8a APK
@@ -171,7 +189,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDepen
 
   # 3) 打包并校验 arm64-v8a APK（默认使用 debug 测试签名；加 -UseReleaseKeystore 使用正式 keystore）
   powershell -ExecutionPolicy Bypass -File scripts/package-android.ps1
-  # 产物输出至：dist/rustdesk-1.5.17-arm64.apk
+  # 产物输出至：dist/rustdesk-1.5.19-arm64.apk
   ```
 - **在 Linux / macOS 上编译 Rust 核心**（无需 `hwcodec` 补丁）：
   ```bash

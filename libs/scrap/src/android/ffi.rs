@@ -30,6 +30,7 @@ lazy_static! {
     static ref CLIPBOARD_MANAGER: RwLock<Option<GlobalRef>> = RwLock::new(None);
     static ref CLIPBOARDS_HOST: Mutex<Option<MultiClipboards>> = Mutex::new(None);
     static ref CLIPBOARDS_CLIENT: Mutex<Option<MultiClipboards>> = Mutex::new(None);
+    static ref HW_VIDEO_DECODER_CLASS: RwLock<Option<GlobalRef>> = RwLock::new(None);
 }
 
 const MAX_VIDEO_FRAME_TIMEOUT: Duration = Duration::from_millis(100);
@@ -490,6 +491,14 @@ pub extern "system" fn Java_ffi_FFI_onAppStart(mut env: JNIEnv, _class: JClass, 
         return;
     }
     if let Ok(jvm) = env.get_java_vm() {
+        if let Ok(cls) = env.find_class("com/carriez/flutter_hbb/AndroidHardwareVideoDecoder") {
+            if let Ok(global_cls) = env.new_global_ref(cls) {
+                *HW_VIDEO_DECODER_CLASS.write().unwrap() = Some(global_cls);
+                log::info!("Cached AndroidHardwareVideoDecoder JNI class reference");
+            }
+        } else if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
         if let Ok(context) = env.new_global_ref(ctx) {
             let java_vm = jvm.get_java_vm_pointer() as *mut c_void;
             let context_jobject = context.as_obj().as_raw() as *mut c_void;
@@ -533,4 +542,90 @@ fn call_document_storage(request: &str) -> hbb_common::ResultType<String> {
         env.exception_clear()?;
     }
     Ok(result?)
+}
+
+pub const HW_SURFACE_FALLBACK: i32 = 0;
+pub const HW_SURFACE_HANDLED: i32 = 1;
+pub const HW_SURFACE_NEED_KEYFRAME: i32 = 2;
+
+pub fn is_hw_surface_active(display: i32) -> bool {
+    let jvm_guard = JVM.read().unwrap();
+    let cls_guard = HW_VIDEO_DECODER_CLASS.read().unwrap();
+    let (Some(jvm), Some(cls_ref)) = (jvm_guard.as_ref(), cls_guard.as_ref()) else {
+        return false;
+    };
+    let Ok(mut env) = jvm.attach_current_thread_as_daemon() else {
+        return false;
+    };
+    let res = env.with_local_frame(8, |env| -> JniResult<bool> {
+        let cls: &JClass = cls_ref.as_obj().into();
+        let val = env.call_static_method(
+            cls,
+            "isSurfaceActive",
+            "(I)Z",
+            &[JValue::Int(display)],
+        )?;
+        val.z()
+    });
+    if res.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    res.unwrap_or(false)
+}
+
+pub fn submit_hw_surface_frame(
+    display: i32,
+    is_h265: bool,
+    pts_ms: i64,
+    is_key: bool,
+    data: &[u8],
+) -> i32 {
+    let jvm_guard = JVM.read().unwrap();
+    let cls_guard = HW_VIDEO_DECODER_CLASS.read().unwrap();
+    let (Some(jvm), Some(cls_ref)) = (jvm_guard.as_ref(), cls_guard.as_ref()) else {
+        return HW_SURFACE_FALLBACK;
+    };
+    let Ok(mut env) = jvm.attach_current_thread_as_daemon() else {
+        return HW_SURFACE_FALLBACK;
+    };
+    let res = env.with_local_frame(8, |env| -> JniResult<i32> {
+        let cls: &JClass = cls_ref.as_obj().into();
+        let jbytes = env.byte_array_from_slice(data)?;
+        let val = env.call_static_method(
+            cls,
+            "submitEncodedFrame",
+            "(IZJZ[B)I",
+            &[
+                JValue::Int(display),
+                JValue::Bool(jboolean::from(is_h265)),
+                JValue::Long(pts_ms),
+                JValue::Bool(jboolean::from(is_key)),
+                JValue::Object(&JObject::from(jbytes)),
+            ],
+        )?;
+        val.i()
+    });
+    if res.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    res.unwrap_or(HW_SURFACE_FALLBACK)
+}
+
+pub fn reset_hw_surface(display: i32) {
+    let jvm_guard = JVM.read().unwrap();
+    let cls_guard = HW_VIDEO_DECODER_CLASS.read().unwrap();
+    let (Some(jvm), Some(cls_ref)) = (jvm_guard.as_ref(), cls_guard.as_ref()) else {
+        return;
+    };
+    let Ok(mut env) = jvm.attach_current_thread_as_daemon() else {
+        return;
+    };
+    let res = env.with_local_frame(4, |env| -> JniResult<()> {
+        let cls: &JClass = cls_ref.as_obj().into();
+        env.call_static_method(cls, "resetDecoder", "(I)V", &[JValue::Int(display)])?;
+        Ok(())
+    });
+    if res.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
 }

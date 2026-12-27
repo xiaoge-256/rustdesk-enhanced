@@ -437,6 +437,7 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        crate::common::ensure_auto_turn_ice_servers();
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -555,6 +556,35 @@ impl Client {
             servers.clone(),
             contained,
         );
+        // When force_relay is set AND WebRTC TURN is configured, race WebRTC TURN against
+        // classic TCP hbbr relay (with a 350ms preference window for TURN UDP). If port 3478
+        // is open on the relay server, TURN UDP wins; if blocked by a firewall, TCP hbbr
+        // connects immediately instead of hanging until ICE timeout.
+        if interface.is_force_relay() && has_webrtc_offerer {
+            let preferred_fut = fut.boxed();
+            let fallback_fut = Self::_start_inner(
+                peer.to_owned(),
+                key.to_owned(),
+                token.to_owned(),
+                conn_type,
+                interface,
+                (None, None),
+                None,
+                None,
+                None,
+                rendezvous_server,
+                servers,
+                contained,
+            )
+            .boxed();
+            return race_transports_prefer_webrtc(
+                preferred_fut,
+                vec![fallback_fut],
+                350,
+                |result| result.0 .4.starts_with("WebRTC"),
+            )
+            .await;
+        }
         // The fallback request exists only to carry a TCP punch, so it is pointless once TCP
         // punch is off — it would reach `connect()` with nothing to try and just open a second
         // relay.
@@ -4033,6 +4063,8 @@ pub fn start_video_thread<F, T>(
         sync_cpu_usage();
         get_hwcodec_config();
         let mut video_handler = None;
+        #[cfg(target_os = "android")]
+        let mut hw_dummy_rgb = scrap::ImageRgb::new(scrap::ImageFormat::Raw, 0);
         let mut ewma_frame_us: Option<f64> = None;
         let mut skip_beginning = 0;
         let mut presentation = presentation::Presentation::default();
@@ -4063,6 +4095,62 @@ pub fn start_video_thread<F, T>(
                         };
                         let display = vf.display as usize;
                         let start = std::time::Instant::now();
+                        #[cfg(target_os = "android")]
+                        if !is_view_camera && crate::is_low_latency_enabled() {
+                            let record_state = session.lc.read().unwrap().record_state;
+                            if !record_state {
+                                if let Some((is_h265, frames)) = match &vf.union {
+                                    Some(video_frame::Union::H264s(f)) => Some((false, f)),
+                                    Some(video_frame::Union::H265s(f)) => Some((true, f)),
+                                    _ => None,
+                                } {
+                                    if scrap::android::is_hw_surface_active(display as i32) {
+                                        let mut handled = !frames.frames.is_empty();
+                                        let mut need_keyframe = false;
+                                        for frame in frames.frames.iter() {
+                                            let st = scrap::android::submit_hw_surface_frame(
+                                                display as i32,
+                                                is_h265,
+                                                frame.pts,
+                                                frame.key,
+                                                &frame.data,
+                                            );
+                                            if st == scrap::android::HW_SURFACE_NEED_KEYFRAME {
+                                                need_keyframe = true;
+                                                handled = false;
+                                                break;
+                                            } else if st != scrap::android::HW_SURFACE_HANDLED {
+                                                handled = false;
+                                                break;
+                                            }
+                                        }
+                                        if need_keyframe {
+                                            session.refresh_video(display as _);
+                                        }
+                                        if handled {
+                                            video_callback(
+                                                display,
+                                                &mut hw_dummy_rgb,
+                                                std::ptr::null_mut(),
+                                                false,
+                                            );
+                                            if last_chroma != Some(Chroma::I420) {
+                                                last_chroma = Some(Chroma::I420);
+                                                *chroma.write().unwrap() = Some(Chroma::I420);
+                                            }
+                                            fps_calculate(
+                                                &mut skip_beginning,
+                                                &fps,
+                                                false,
+                                                start.elapsed(),
+                                                &mut ewma_frame_us,
+                                            );
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         let format = CodecFormat::from(&vf);
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
@@ -4157,6 +4245,8 @@ pub fn start_video_thread<F, T>(
                         presentation = presentation::Presentation::default();
                         ewma_frame_us = None;
                         skip_beginning = 0;
+                        #[cfg(target_os = "android")]
+                        scrap::android::reset_hw_surface(display as i32);
                         if let Some(handler) = video_handler.as_mut() {
                             handler.reset(None);
                         }

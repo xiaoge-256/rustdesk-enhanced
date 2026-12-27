@@ -162,6 +162,7 @@ class MobileRemoteBridge {
 
   static void Function(String text)? _onCommitText;
   static void Function(int keyCode)? _onSpecialKey;
+  static void Function(int display, int width, int height)? _onHwVideoReady;
 
   static bool get isRemoteSessionActive => _remoteSessionActive;
 
@@ -194,6 +195,15 @@ class MobileRemoteBridge {
             _onSpecialKey?.call(code);
           }
           break;
+        case 'on_hw_video_ready':
+          if (call.arguments is Map) {
+            final map = Map<String, dynamic>.from(call.arguments as Map);
+            final display = (map['display'] as num?)?.toInt() ?? 0;
+            final width = (map['width'] as num?)?.toInt() ?? 0;
+            final height = (map['height'] as num?)?.toInt() ?? 0;
+            _onHwVideoReady?.call(display, width, height);
+          }
+          break;
       }
       return null;
     });
@@ -211,6 +221,48 @@ class MobileRemoteBridge {
   static void detachImeCallbacks() {
     _onCommitText = null;
     _onSpecialKey = null;
+  }
+
+  static void attachHwVideoReadyCallback(
+    void Function(int display, int width, int height) onReady,
+  ) {
+    _ensureHandler();
+    _onHwVideoReady = onReady;
+  }
+
+  static void detachHwVideoReadyCallback() {
+    _onHwVideoReady = null;
+  }
+
+  static Future<int?> acquireHwVideoTexture(int display) async {
+    if (!isAndroid || isWeb) return null;
+    _ensureHandler();
+    try {
+      final tid = await _channel.invokeMethod<dynamic>(
+          'acquire_hw_video_texture', display);
+      return (tid as num?)?.toInt();
+    } catch (e) {
+      debugPrint('acquire_hw_video_texture($display) failed: $e');
+      return null;
+    }
+  }
+
+  static Future<void> releaseHwVideoTexture(int display) async {
+    if (!isAndroid || isWeb) return;
+    try {
+      await _channel.invokeMethod('release_hw_video_texture', display);
+    } catch (e) {
+      debugPrint('release_hw_video_texture($display) failed: $e');
+    }
+  }
+
+  static Future<void> releaseAllHwVideoTextures() async {
+    if (!isAndroid || isWeb) return;
+    try {
+      await _channel.invokeMethod('release_all_hw_video_textures');
+    } catch (e) {
+      debugPrint('release_all_hw_video_textures failed: $e');
+    }
   }
 
   static Future<void> lockNonRemotePortrait() async {

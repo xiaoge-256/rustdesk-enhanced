@@ -242,6 +242,50 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                 }
+                "acquire_hw_video_texture" -> {
+                    val display = (call.arguments as? Number)?.toInt() ?: 0
+                    runOnUiThread {
+                        try {
+                            val registry = flutterEngine?.renderer
+                            if (registry == null) {
+                                result.success(null)
+                                return@runOnUiThread
+                            }
+                            val textureId = AndroidHardwareVideoDecoder.acquireSurface(
+                                display = display,
+                                textureRegistry = registry,
+                            ) { readyDisplay, width, height ->
+                                runOnUiThread {
+                                    mobileRemoteChannel?.invokeMethod(
+                                        "on_hw_video_ready",
+                                        mapOf(
+                                            "display" to readyDisplay,
+                                            "width" to width,
+                                            "height" to height,
+                                        )
+                                    )
+                                }
+                            }
+                            result.success(textureId)
+                        } catch (e: Throwable) {
+                            Log.e(logTag, "acquire_hw_video_texture failed: ${e.message}", e)
+                            result.success(null)
+                        }
+                    }
+                }
+                "release_hw_video_texture" -> {
+                    val display = (call.arguments as? Number)?.toInt() ?: 0
+                    runOnUiThread {
+                        AndroidHardwareVideoDecoder.releaseSurface(display)
+                        result.success(true)
+                    }
+                }
+                "release_all_hw_video_textures" -> {
+                    runOnUiThread {
+                        AndroidHardwareVideoDecoder.releaseAll()
+                        result.success(true)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -451,6 +495,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         hideRemoteIme()
         remoteImeEditText = null
+        AndroidHardwareVideoDecoder.releaseAll()
         documentPicker.close()
         Log.e(logTag, "onDestroy")
         // The process can outlive the UI whenever something keeps it alive:

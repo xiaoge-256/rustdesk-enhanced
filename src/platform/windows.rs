@@ -816,11 +816,134 @@ async fn launch_server(session_id: DWORD, close_first: bool) -> ResultType<HANDL
         // in case started some elsewhere
         send_close_async("").await.ok();
     }
+    ensure_hybrid_gpu_dxgi_preference();
     let cmd = format!(
         "\"{}\" --server",
         std::env::current_exe()?.to_str().unwrap_or("")
     );
     launch_privileged_process(session_id, &cmd)
+}
+
+fn is_hybrid_igpu_dgpu_adapters(adapter_names: &[String]) -> bool {
+    let mut has_igpu = false;
+    let mut has_nvidia = false;
+    for raw in adapter_names {
+        let lower = raw.to_ascii_lowercase();
+        if lower.contains("virtual") || lower.contains("basic render") || lower.contains("idd") {
+            continue;
+        }
+        if lower.contains("intel")
+            || lower.contains("radeon(tm) graphics")
+            || lower.contains("radeon graphics")
+            || lower.contains("vega")
+        {
+            has_igpu = true;
+        }
+        if lower.contains("nvidia")
+            || lower.contains("geforce")
+            || lower.contains("quadro")
+            || lower.contains("rtx")
+            || lower.contains("gtx")
+        {
+            has_nvidia = true;
+        }
+    }
+    has_igpu && has_nvidia
+}
+
+fn enumerate_display_adapter_names() -> Vec<String> {
+    let mut names = Vec::new();
+    // Read PnP Display Adapters class directly from HKLM so Session 0 (--service)
+    // reliably sees all installed GPUs despite Session 0 GUI isolation.
+    const DISPLAY_CLASS_SUBKEY: &str =
+        r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    if let Ok(class_key) = hklm.open_subkey(DISPLAY_CLASS_SUBKEY) {
+        for sub in class_key.enum_keys().flatten() {
+            if let Ok(dev_key) = class_key.open_subkey(&sub) {
+                if let Ok(desc) = dev_key.get_value::<String, _>("DriverDesc") {
+                    let trimmed = desc.trim();
+                    if !trimmed.is_empty() && !names.iter().any(|n| n == trimmed) {
+                        names.push(trimmed.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    let mut idx: DWORD = 0;
+    loop {
+        let mut dev: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        dev.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as DWORD;
+        let ok = unsafe { EnumDisplayDevicesW(std::ptr::null(), idx, &mut dev, 0) };
+        if ok == FALSE {
+            break;
+        }
+        idx += 1;
+        let len = dev
+            .DeviceString
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(dev.DeviceString.len());
+        let name = String::from_utf16_lossy(&dev.DeviceString[..len]);
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !names.iter().any(|n| n == trimmed) {
+            names.push(trimmed.to_owned());
+        }
+    }
+    names
+}
+
+fn write_gpu_preference_if_unset(root: winreg::HKEY, subkey: &str, exe_path: &str) {
+    let root_key = RegKey::predef(root);
+    let Ok((key, _)) = root_key.create_subkey(subkey) else {
+        return;
+    };
+    if key.get_value::<String, _>(exe_path).is_ok() {
+        return;
+    }
+    if let Err(err) = key.set_value(exe_path, &"GpuPreference=1;") {
+        log::debug!("Failed to write GpuPreference for {} under {}: {}", exe_path, subkey, err);
+    } else {
+        log::info!(
+            "Configured power-saving iGPU preference (GpuPreference=1) for {} under {} to avoid hybrid-GPU DXGI 0x887a0004 fallback",
+            exe_path,
+            subkey
+        );
+    }
+}
+
+/// On dual-GPU laptops (e.g. Intel iGPU driving the panel + NVIDIA Optimus dGPU),
+/// running the capture server on the discrete GPU causes DXGI DuplicateOutput to
+/// return DXGI_ERROR_UNSUPPORTED (0x887a0004) and fall back to slow CPU GDI capture.
+/// Setting Windows UserGpuPreferences to GpuPreference=1 (if unset) keeps DXGI + VRAM
+/// hardware encoding active out of the box without overriding existing user choices.
+pub fn ensure_hybrid_gpu_dxgi_preference() {
+    let adapters = enumerate_display_adapter_names();
+    if !is_hybrid_igpu_dgpu_adapters(&adapters) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe.to_string_lossy();
+    let exe_path = exe_str.strip_prefix(r"\\?\").unwrap_or(&exe_str);
+    if exe_path.is_empty() {
+        return;
+    }
+    const PREF_SUBKEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+    write_gpu_preference_if_unset(HKEY_CURRENT_USER, PREF_SUBKEY, exe_path);
+    write_gpu_preference_if_unset(
+        HKEY_USERS,
+        &format!(r".DEFAULT\{}", PREF_SUBKEY),
+        exe_path,
+    );
+    // Also seed loaded interactive user hives when invoked from the SYSTEM service.
+    let hku = RegKey::predef(HKEY_USERS);
+    for sid in hku.enum_keys().flatten() {
+        if sid.starts_with("S-1-5-21-") && !sid.ends_with("_Classes") {
+            write_gpu_preference_if_unset(HKEY_USERS, &format!(r"{}\{}", sid, PREF_SUBKEY), exe_path);
+        }
+    }
 }
 
 pub fn launch_privileged_process(session_id: DWORD, cmd: &str) -> ResultType<HANDLE> {
@@ -5117,5 +5240,24 @@ ProcessId=10136
             arg,
         );
         assert_eq!(pids.len(), 0);
+    }
+
+    #[test]
+    fn detects_hybrid_igpu_dgpu_adapters() {
+        assert!(super::is_hybrid_igpu_dgpu_adapters(&[
+            "Intel(R) HD Graphics 630".to_owned(),
+            "NVIDIA GeForce GTX 1050 Ti".to_owned(),
+        ]));
+        assert!(super::is_hybrid_igpu_dgpu_adapters(&[
+            "AMD Radeon(TM) Graphics".to_owned(),
+            "NVIDIA GeForce RTX 4060 Laptop GPU".to_owned(),
+        ]));
+        assert!(!super::is_hybrid_igpu_dgpu_adapters(&[
+            "NVIDIA GeForce RTX 4080".to_owned(),
+            "Microsoft Basic Render Driver".to_owned(),
+        ]));
+        assert!(!super::is_hybrid_igpu_dgpu_adapters(&[
+            "Intel(R) Iris(R) Xe Graphics".to_owned(),
+        ]));
     }
 }

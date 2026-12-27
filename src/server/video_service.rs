@@ -657,7 +657,38 @@ fn run(vs: VideoService) -> ResultType<()> {
         &Config::get_option("allow-auto-record-incoming"),
     );
     let client_record = video_qos.record();
+    let desired_dims = if vs.source.is_monitor() && !record_incoming {
+        video_qos.target_encode_dimensions(c.width, c.height)
+    } else {
+        (c.width, c.height)
+    };
     drop(video_qos);
+
+    #[cfg(all(windows, feature = "vram"))]
+    let (vram_encode_w, vram_encode_h) = if desired_dims != (c.width, c.height)
+        && !c.is_gdi()
+        && !last_portable_service_running
+    {
+        if c.set_output_scale(desired_dims.0, desired_dims.1) {
+            log::info!(
+                "Adaptive GPU VPP scaling active for monitor {}: {}x{} -> {}x{}",
+                display_idx,
+                c.width,
+                c.height,
+                desired_dims.0,
+                desired_dims.1
+            );
+            desired_dims
+        } else {
+            (c.width, c.height)
+        }
+    } else {
+        c.set_output_scale(0, 0);
+        (c.width, c.height)
+    };
+    #[cfg(not(all(windows, feature = "vram")))]
+    let (vram_encode_w, vram_encode_h) = (c.width, c.height);
+
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(
         &c,
         sp.name(),
@@ -667,10 +698,13 @@ fn run(vs: VideoService) -> ResultType<()> {
         last_portable_service_running,
         vs.source,
         display_idx,
+        (vram_encode_w, vram_encode_h),
     ) {
         Ok(result) => result,
         Err(err) => {
             log::error!("Failed to create encoder: {err:?}, fallback to VP9");
+            #[cfg(all(windows, feature = "vram"))]
+            c.set_output_scale(0, 0);
             Encoder::set_fallback(&EncoderCfg::VPX(VpxEncoderConfig {
                 width: c.width as _,
                 height: c.height as _,
@@ -687,11 +721,19 @@ fn run(vs: VideoService) -> ResultType<()> {
                 last_portable_service_running,
                 vs.source,
                 display_idx,
+                (c.width, c.height),
             )?
         }
     };
     #[cfg(feature = "vram")]
-    c.set_output_texture(encoder.input_texture());
+    {
+        let use_tex = encoder.input_texture();
+        c.set_output_texture(use_tex);
+        #[cfg(windows)]
+        if !use_tex {
+            c.set_output_scale(0, 0);
+        }
+    }
     #[cfg(target_os = "android")]
     if vs.source.is_monitor() {
         if let Err(e) = check_change_scale(encoder.is_hardware()) {
@@ -795,6 +837,26 @@ fn run(vs: VideoService) -> ResultType<()> {
             log::info!("changed to gdi when using vram");
             VRamEncoder::set_fallback_gdi(sp.name(), true);
             bail!("SWITCH");
+        }
+        #[cfg(all(windows, feature = "vram"))]
+        if vs.source.is_monitor()
+            && encoder.input_texture()
+            && !record_incoming
+            && !c.is_gdi()
+            && !last_portable_service_running
+        {
+            let latest_dims = VIDEO_QOS
+                .lock()
+                .unwrap()
+                .target_encode_dimensions(c.width, c.height);
+            if latest_dims != desired_dims {
+                log::info!(
+                    "switch due to adaptive GPU scale changed: {:?} -> {:?}",
+                    desired_dims,
+                    latest_dims
+                );
+                bail!("SWITCH");
+            }
         }
         if vs.source.is_monitor() {
             check_privacy_mode_changed(&sp, display_idx, &c)?;
@@ -1077,6 +1139,7 @@ fn setup_encoder(
     last_portable_service_running: bool,
     source: VideoSource,
     display_idx: usize,
+    vram_dims: (usize, usize),
 ) -> ResultType<(
     Encoder,
     EncoderCfg,
@@ -1091,6 +1154,7 @@ fn setup_encoder(
         client_record || record_incoming,
         last_portable_service_running,
         source,
+        vram_dims,
     );
     Encoder::set_fallback(&encoder_cfg);
     let codec_format = Encoder::negotiated_codec();
@@ -1107,6 +1171,7 @@ fn get_encoder_config(
     record: bool,
     _portable_service: bool,
     _source: VideoSource,
+    #[allow(unused_variables)] vram_dims: (usize, usize),
 ) -> EncoderCfg {
     #[cfg(all(windows, feature = "vram"))]
     if _portable_service || c.is_gdi() || _source == VideoSource::Camera {
@@ -1124,8 +1189,8 @@ fn get_encoder_config(
             if let Some(feature) = VRamEncoder::try_get(&c.device(), negotiated_codec) {
                 return EncoderCfg::VRAM(VRamEncoderConfig {
                     device: c.device(),
-                    width: c.width,
-                    height: c.height,
+                    width: vram_dims.0,
+                    height: vram_dims.1,
                     quality,
                     feature,
                     keyframe_interval,

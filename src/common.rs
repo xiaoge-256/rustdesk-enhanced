@@ -1071,7 +1071,7 @@ pub fn check_software_update() {
     if config::option2bool(keys::OPTION_ENABLE_CHECK_UPDATE, &opt) {
         std::thread::spawn(move || {
             #[cfg(any(target_os = "windows", target_os = "android"))]
-            allow_err!(check_custom_software_update());
+            allow_err!(check_tencent_software_update());
             #[cfg(not(any(target_os = "windows", target_os = "android")))]
             allow_err!(do_check_software_update());
         });
@@ -1079,12 +1079,12 @@ pub fn check_software_update() {
 }
 
 #[cfg(any(target_os = "windows", target_os = "android"))]
-pub(crate) fn check_custom_software_update() -> ResultType<()> {
+pub(crate) fn check_tencent_software_update() -> ResultType<()> {
     #[cfg(target_os = "windows")]
     let update_msi = crate::platform::is_msi_installed()? && !crate::is_custom_client();
     #[cfg(not(target_os = "windows"))]
     let update_msi = false;
-    let update = crate::updater::verified_custom_update_artifact(
+    let update = crate::updater::verified_tencent_update_artifact(
         crate::updater::current_update_artifact_query(update_msi),
     )?;
     let Some(artifact) = update else {
@@ -1106,7 +1106,7 @@ pub(crate) fn check_custom_software_update() -> ResultType<()> {
     let version = artifact.version;
     let artifact_url = artifact.url;
     let artifact_size = artifact.size;
-    let update_url = format!("{}releases/{version}/", crate::updater::CUSTOM_UPDATE_BASE_URL);
+    let update_url = format!("{}releases/{version}/", crate::updater::TENCENT_UPDATE_BASE_URL);
     *SOFTWARE_UPDATE_URL.lock().unwrap() = update_url.clone();
     #[cfg(feature = "flutter")]
     {
@@ -1425,6 +1425,13 @@ pub fn get_local_option(key: &str) -> String {
     {
         if v.is_empty() {
             if !is_public(&Config::get_rendezvous_server()) {
+                // In low-latency mode, keep WebRTC and UDP punch enabled on self-hosted
+                // servers too so TURN/UDP relay and UDP P2P work out of the box.
+                if (key == keys::OPTION_ENABLE_WEBRTC || key == keys::OPTION_ENABLE_UDP_PUNCH)
+                    && is_low_latency_enabled()
+                {
+                    return "Y".to_owned();
+                }
                 return "N".to_owned();
             }
         }
@@ -1433,6 +1440,129 @@ pub fn get_local_option(key: &str) -> String {
         return "pt-br".to_owned();
     }
     v
+}
+
+const AUTO_TURN_USERNAME: &str = "rdturn";
+const AUTO_TURN_PORT: u16 = 3478;
+const AUTO_TURN_HMAC_LABEL: &[u8] = b"rustdesk-turn-v1";
+
+fn extract_host_for_auto_turn(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_scheme = trimmed
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let authority = without_scheme.split('/').next().unwrap_or("").trim();
+    if authority.is_empty() {
+        return None;
+    }
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        let host = bracketed.split(']').next()?.trim();
+        if host.is_empty() {
+            return None;
+        }
+        return Some(format!("[{host}]"));
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((h, p)) if !h.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => authority,
+    };
+    let host = host.trim();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_owned())
+    }
+}
+
+fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let digest = Sha256::digest(key);
+        key_block[..32].copy_from_slice(&digest);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    let out = outer.finalize();
+    let mut res = [0u8; 32];
+    res.copy_from_slice(&out);
+    res
+}
+
+pub fn derive_auto_turn_ice_servers(server: &str, key: &str) -> Option<String> {
+    let host = extract_host_for_auto_turn(server)?;
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let bytes = hmac_sha256(key.as_bytes(), AUTO_TURN_HMAC_LABEL);
+    let mut hex = String::with_capacity(32);
+    for b in bytes.iter().take(16) {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{:02x}", b);
+    }
+    Some(format!(
+        "stun:{host}:{AUTO_TURN_PORT},turn://{AUTO_TURN_USERNAME}:{hex}@{host}:{AUTO_TURN_PORT}"
+    ))
+}
+
+fn is_auto_generated_turn_ice_value(existing: &str) -> bool {
+    let t = existing.trim();
+    if t.is_empty() {
+        return true;
+    }
+    t.starts_with("stun:") && t.contains(&format!(",turn://{AUTO_TURN_USERNAME}:"))
+}
+
+/// Automatically derives STUN/TURN UDP relay endpoints from the user's configured
+/// relay/ID server and public key (`id_ed25519.pub`) when `ice-servers` is unset
+/// (or previously auto-derived). Never overwrites custom user-configured ICE servers.
+pub fn ensure_auto_turn_ice_servers() {
+    if !is_low_latency_enabled() {
+        return;
+    }
+    let existing = Config::get_option(keys::OPTION_ICE_SERVERS);
+    if !is_auto_generated_turn_ice_value(&existing) {
+        return;
+    }
+    let mut server = Config::get_option("relay-server");
+    if server.trim().is_empty() {
+        server = Config::get_option("custom-rendezvous-server");
+    }
+    if server.trim().is_empty() {
+        server = Config::get_rendezvous_server();
+    }
+    if server.trim().is_empty() || is_public(&server) {
+        return;
+    }
+    let key = Config::get_option("key");
+    if let Some(derived) = derive_auto_turn_ice_servers(&server, &key) {
+        if existing.trim() != derived {
+            Config::set_option(keys::OPTION_ICE_SERVERS.to_owned(), derived);
+            log::info!(
+                "Auto-configured STUN/TURN UDP ICE servers from configured relay host"
+            );
+        }
+    }
 }
 
 pub fn get_audit_server(api: String, custom: String, typ: String) -> String {
@@ -3753,5 +3883,34 @@ mod tests {
         // `decode_id_pk` is the same blob minus the fingerprint, so the field is invisible to
         // non-WebRTC handshakes.
         assert_eq!(decode_id_pk(&signed, &pk).unwrap(), (id, their_pk));
+    }
+
+    #[test]
+    fn test_derive_auto_turn_ice_servers() {
+        // RFC 4231 test vector #2 for HMAC-SHA256
+        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+        let mac_hex: String = mac.iter().map(|b| format!("{:02x}", b)).collect();
+        assert_eq!(
+            mac_hex,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+
+        assert_eq!(derive_auto_turn_ice_servers("", "abc"), None);
+        assert_eq!(derive_auto_turn_ice_servers("1.2.3.4", ""), None);
+
+        let a = derive_auto_turn_ice_servers("1.2.3.4:21116", "test-key-pub").unwrap();
+        let b = derive_auto_turn_ice_servers("1.2.3.4", "test-key-pub").unwrap();
+        assert_eq!(a, b);
+        assert!(a.starts_with("stun:1.2.3.4:3478,turn://rdturn:"));
+        assert!(a.ends_with("@1.2.3.4:3478"));
+        assert!(is_auto_generated_turn_ice_value(&a));
+        assert!(is_auto_generated_turn_ice_value(""));
+        assert!(!is_auto_generated_turn_ice_value(
+            "turn://custom:pass@turn.example.com:3478"
+        ));
+
+        let v6 = derive_auto_turn_ice_servers("[2001:db8::1]:21116", "test-key-pub").unwrap();
+        assert!(v6.starts_with("stun:[2001:db8::1]:3478,turn://rdturn:"));
+        assert!(v6.ends_with("@[2001:db8::1]:3478"));
     }
 }

@@ -882,10 +882,40 @@ impl RendezvousMediator {
             bail!("no place among the punches in flight");
         };
         let mut socket = connect_tcp(&*self.host, CONNECT_TIMEOUT).await?;
-        let local_addr = socket.local_addr();
-        // we saw invalid local_addr while using proxy, local_addr.ip() == "::1"
+        let socket_local = socket.local_addr();
+        // If outbound TCP goes through a proxy TUN adapter (e.g. Clash 198.18.0.0/15),
+        // bind the LAN listener on a real physical private IPv4 instead so same-LAN peers
+        // can connect directly without falling back to public relay.
+        let mut custom_listener = None;
         let local_addr: SocketAddr =
-            format!("{}:{}", local_addr.ip(), local_addr.port()).parse()?;
+            if let Some(physical_ip) = resolve_intranet_listen_ip(socket_local.ip()) {
+                match hbb_common::tcp::new_listener(SocketAddr::new(physical_ip, 0), true).await {
+                    Ok(listener) => match listener.local_addr() {
+                        Ok(bound) => {
+                            log::info!(
+                                "Skipping virtual/TUN address {} for LAN direct listen, using physical {}",
+                                socket_local.ip(),
+                                bound
+                            );
+                            custom_listener = Some(listener);
+                            bound
+                        }
+                        Err(_) => format!("{}:{}", socket_local.ip(), socket_local.port()).parse()?,
+                    },
+                    Err(err) => {
+                        log::debug!(
+                            "Failed to bind physical LAN IP {}: {}, falling back to {}",
+                            physical_ip,
+                            err,
+                            socket_local
+                        );
+                        format!("{}:{}", socket_local.ip(), socket_local.port()).parse()?
+                    }
+                }
+            } else {
+                // we saw invalid local_addr while using proxy, local_addr.ip() == "::1"
+                format!("{}:{}", socket_local.ip(), socket_local.port()).parse()?
+            };
         let mut msg_out = Message::new();
         msg_out.set_local_addr(LocalAddr {
             id: Config::get_id(),
@@ -898,7 +928,20 @@ impl RendezvousMediator {
         });
         let bytes = msg_out.write_to_bytes()?;
         socket.send_raw(bytes).await?;
-        crate::accept_connection(server.clone(), socket, peer_addr, true, meta, slot).await;
+        if let Some(listener) = custom_listener {
+            drop(socket);
+            crate::accept_connection_with_listener(
+                server.clone(),
+                listener,
+                peer_addr,
+                true,
+                meta,
+                slot,
+            )
+            .await;
+        } else {
+            crate::accept_connection(server.clone(), socket, peer_addr, true, meta, slot).await;
+        }
         Ok(())
     }
 
@@ -925,6 +968,7 @@ impl RendezvousMediator {
             );
             return Ok(String::new());
         };
+        crate::common::ensure_auto_turn_ice_servers();
         let mut stream =
             WebRTCStream::new(&ph.webrtc_sdp_offer, relay_only_ice, CONNECT_TIMEOUT).await?;
         let answer = stream.local_endpoint().to_owned();
@@ -1968,4 +2012,139 @@ mod tests {
             past_again
         ));
     }
+
+    #[test]
+    fn skips_virtual_tun_and_picks_physical_lan_ipv4() {
+        use std::net::{IpAddr, Ipv4Addr};
+        assert!(super::is_virtual_tun_or_unroutable_lan_ip(IpAddr::V4(
+            Ipv4Addr::new(198, 18, 0, 1)
+        )));
+        assert!(super::is_virtual_tun_or_unroutable_lan_ip(IpAddr::V4(
+            Ipv4Addr::new(198, 19, 255, 1)
+        )));
+        assert!(super::is_virtual_tun_or_unroutable_lan_ip(IpAddr::V4(
+            Ipv4Addr::new(169, 254, 10, 5)
+        )));
+        assert!(!super::is_virtual_tun_or_unroutable_lan_ip(IpAddr::V4(
+            Ipv4Addr::new(192, 168, 5, 3)
+        )));
+
+        let picked = super::pick_preferred_physical_lan_ipv4(&[
+            ("Clash Meta".to_owned(), Ipv4Addr::new(198, 18, 0, 1), true),
+            ("vEthernet (WSL)".to_owned(), Ipv4Addr::new(172, 24, 16, 1), false),
+            ("VMware Network Adapter VMnet8".to_owned(), Ipv4Addr::new(192, 168, 200, 1), false),
+            ("WLAN".to_owned(), Ipv4Addr::new(192, 168, 5, 3), true),
+        ]);
+        assert_eq!(picked, Some(Ipv4Addr::new(192, 168, 5, 3)));
+
+        // Even without a default gateway flag, prefer non-virtual private LAN over virtual adapters.
+        let picked_no_gw = super::pick_preferred_physical_lan_ipv4(&[
+            ("Wintun Userspace Tunnel".to_owned(), Ipv4Addr::new(10, 0, 0, 2), true),
+            ("Ethernet".to_owned(), Ipv4Addr::new(192, 168, 1, 88), false),
+        ]);
+        assert_eq!(picked_no_gw, Some(Ipv4Addr::new(192, 168, 1, 88)));
+    }
+}
+
+fn is_virtual_tun_or_unroutable_lan_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                // RFC 2544 benchmark range commonly used by Clash/Mihomo/sing-box TUN
+                || (a == 198 && (b == 18 || b == 19))
+        }
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+    }
+}
+
+fn is_virtual_adapter_label(label: &str) -> bool {
+    let lower = label.to_ascii_lowercase();
+    const PATTERNS: &[&str] = &[
+        "clash",
+        "mihomo",
+        "sing-box",
+        "wintun",
+        "vethernet",
+        "hyper-v",
+        "wsl",
+        "vmware",
+        "virtualbox",
+        "vbox",
+        "zerotier",
+        "tailscale",
+        "wireguard",
+        "nordlynx",
+        "loopback",
+        "openvpn",
+        "tap-windows",
+        "meta",
+        "tun",
+        "utun",
+    ];
+    PATTERNS.iter().any(|p| lower.contains(p))
+}
+
+fn is_rfc1918_private_v4(v4: std::net::Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+fn pick_preferred_physical_lan_ipv4(
+    candidates: &[(String, std::net::Ipv4Addr, bool)],
+) -> Option<std::net::Ipv4Addr> {
+    let mut best: Option<(u8, std::net::Ipv4Addr)> = None;
+    for (label, ip, has_gateway) in candidates {
+        if is_virtual_tun_or_unroutable_lan_ip(std::net::IpAddr::V4(*ip)) {
+            continue;
+        }
+        if is_virtual_adapter_label(label) {
+            continue;
+        }
+        // Score: private RFC1918 + gateway (3) > private RFC1918 (2) > other non-virtual + gateway (1)
+        let score = match (is_rfc1918_private_v4(*ip), *has_gateway) {
+            (true, true) => 3,
+            (true, false) => 2,
+            (false, true) => 1,
+            (false, false) => 0,
+        };
+        if score == 0 {
+            continue;
+        }
+        if best.map_or(true, |(s, _)| score > s) {
+            best = Some((score, *ip));
+        }
+    }
+    best.map(|(_, ip)| ip)
+}
+
+#[cfg(not(target_os = "ios"))]
+fn resolve_intranet_listen_ip(socket_ip: std::net::IpAddr) -> Option<std::net::IpAddr> {
+    if !is_virtual_tun_or_unroutable_lan_ip(socket_ip) {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    for iface in default_net::get_interfaces() {
+        let mut label = iface.name.clone();
+        if let Some(ref f) = iface.friendly_name {
+            label.push(' ');
+            label.push_str(f);
+        }
+        if let Some(ref d) = iface.description {
+            label.push(' ');
+            label.push_str(d);
+        }
+        let has_gw = iface.gateway.is_some();
+        for net in &iface.ipv4 {
+            candidates.push((label.clone(), net.addr, has_gw));
+        }
+    }
+    pick_preferred_physical_lan_ipv4(&candidates).map(std::net::IpAddr::V4)
+}
+
+#[cfg(target_os = "ios")]
+fn resolve_intranet_listen_ip(_socket_ip: std::net::IpAddr) -> Option<std::net::IpAddr> {
+    None
 }

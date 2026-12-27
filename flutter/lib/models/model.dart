@@ -1937,6 +1937,9 @@ class ImageModel with ChangeNotifier {
   late final SessionID sessionId;
 
   bool _useTextureRender = false;
+  final Map<int, int> _hwTextureIds = {};
+  final Set<int> _hwReadyDisplays = {};
+  bool _hwCanvasInitialized = false;
 
   WeakReference<FFI> parent;
 
@@ -1947,6 +1950,38 @@ class ImageModel with ChangeNotifier {
   }
 
   get useTextureRender => _useTextureRender;
+
+  void setHwTextureId(int display, int textureId) {
+    _hwTextureIds[display] = textureId;
+  }
+
+  int? getReadyHwTextureId(int display) {
+    if (display < 0) return null;
+    if (!_hwReadyDisplays.contains(display)) return null;
+    return _hwTextureIds[display];
+  }
+
+  Future<void> markHwVideoReady(int display) async {
+    final alreadyReady = _hwReadyDisplays.contains(display);
+    _hwReadyDisplays.add(display);
+    final ffi = parent.target;
+    if (ffi != null) {
+      await ffi.onEvent2UIRgba();
+      if (!_hwCanvasInitialized && ffi.ffiModel.pi.displays.isNotEmpty) {
+        _hwCanvasInitialized = true;
+        await initializeCursorAndCanvas(ffi);
+      }
+    }
+    if (!alreadyReady) {
+      notifyListeners();
+    }
+  }
+
+  void clearHwTextures() {
+    _hwTextureIds.clear();
+    _hwReadyDisplays.clear();
+    _hwCanvasInitialized = false;
+  }
 
   addCallbackOnFirstImage(Function(String) cb) => callbacksOnFirstImage.add(cb);
 
@@ -1991,10 +2026,20 @@ class ImageModel with ChangeNotifier {
   decodeAndUpdate(int display, Uint8List rgba) async {
     final pid = parent.target?.id;
     final rect = parent.target?.ffiModel.pi.getDisplayRect(display);
+    var w = rect?.width.toInt() ?? 0;
+    var h = rect?.height.toInt() ?? 0;
+    if (w > 0 && h > 0 && rgba.length != w * h * 4 && rgba.length >= 16) {
+      final totalPixels = rgba.length ~/ 4;
+      final approxW = (sqrt(totalPixels * w / h)).round() & ~1;
+      if (approxW > 0 && totalPixels % approxW == 0) {
+        w = approxW;
+        h = totalPixels ~/ approxW;
+      }
+    }
     final image = await img.decodeImageFromPixels(
       rgba,
-      rect?.width.toInt() ?? 0,
-      rect?.height.toInt() ?? 0,
+      w,
+      h,
       isWeb | isWindows | isLinux
           ? ui.PixelFormat.rgba8888
           : ui.PixelFormat.bgra8888,
@@ -2034,19 +2079,45 @@ class ImageModel with ChangeNotifier {
 
   // mobile only
   double get maxScale {
-    if (_image == null) return 1.5;
+    final double imgW;
+    final double imgH;
+    if (_image != null) {
+      imgW = _image!.width.toDouble();
+      imgH = _image!.height.toDouble();
+    } else if (_hwReadyDisplays.isNotEmpty) {
+      final pi = parent.target?.ffiModel.pi;
+      final rect = pi?.getDisplayRect(pi.currentDisplay);
+      if (rect == null || rect.width <= 0 || rect.height <= 0) return 1.5;
+      imgW = rect.width;
+      imgH = rect.height;
+    } else {
+      return 1.5;
+    }
     final size = parent.target!.canvasModel.getSize();
-    final xscale = size.width / _image!.width;
-    final yscale = size.height / _image!.height;
+    final xscale = size.width / imgW;
+    final yscale = size.height / imgH;
     return max(1.5, max(xscale, yscale));
   }
 
   // mobile only
   double get minScale {
-    if (_image == null) return 1.5;
+    final double imgW;
+    final double imgH;
+    if (_image != null) {
+      imgW = _image!.width.toDouble();
+      imgH = _image!.height.toDouble();
+    } else if (_hwReadyDisplays.isNotEmpty) {
+      final pi = parent.target?.ffiModel.pi;
+      final rect = pi?.getDisplayRect(pi.currentDisplay);
+      if (rect == null || rect.width <= 0 || rect.height <= 0) return 1.5;
+      imgW = rect.width;
+      imgH = rect.height;
+    } else {
+      return 1.5;
+    }
     final size = parent.target!.canvasModel.getSize();
-    final xscale = size.width / _image!.width;
-    final yscale = size.height / _image!.height;
+    final xscale = size.width / imgW;
+    final yscale = size.height / imgH;
     return min(xscale, yscale) / 1.5;
   }
 
@@ -2066,6 +2137,7 @@ class ImageModel with ChangeNotifier {
   void disposeImage() {
     _image?.dispose();
     _image = null;
+    clearHwTextures();
   }
 }
 
@@ -3530,15 +3602,15 @@ class CursorModel with ChangeNotifier {
     notifyListeners();
   }
 
-  /// modern remote edge-push edge-push pan calculation for 1D axis.
+  /// UU Remote PointerMouseView-aligned edge-push pan calculation for 1D axis.
   ///
   /// When zoomed in, moving the mouse inside the visible viewport keeps the
   /// canvas completely stationary (unlike stock RustDesk which panned as soon as
   /// the cursor crossed the viewport center). Only when the cursor reaches and
   /// pushes past the narrow screen edge band (`edgeMarginDp`, default 8dp as in
-  /// modern remote) AND there is hidden remote content in that direction does the
+  /// UU Remote) AND there is hidden remote content in that direction does the
   /// canvas smoothly pan by the exact overflow amount.
-  static double computeAxisEdgePanScreen({
+  static double computeUuAxisEdgePanScreen({
     required double cur,
     required double target,
     required double visMin,
@@ -3637,7 +3709,7 @@ class CursorModel with ChangeNotifier {
       return;
     }
 
-    final panScreenX = computeAxisEdgePanScreen(
+    final panScreenX = computeUuAxisEdgePanScreen(
       cur: prevX,
       target: nextX,
       visMin: r.left,
@@ -3646,7 +3718,7 @@ class CursorModel with ChangeNotifier {
       frameMax: frameRight,
       scale: scale,
     );
-    final panScreenY = computeAxisEdgePanScreen(
+    final panScreenY = computeUuAxisEdgePanScreen(
       cur: prevY,
       target: nextY,
       visMin: r.top,

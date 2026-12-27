@@ -1160,12 +1160,118 @@ impl Connection<'_> {
                     }
                 }
                 Some((instant, value)) = rx_video.recv() => {
-                    if !conn.video_ack_required {
-                        if let Some(message::Union::VideoFrame(vf)) = &value.union {
-                            video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));
+                    // Control/telemetry lane isolation: before pushing a bulky video frame,
+                    // flush any queued control/cursor/TestDelay/audio packets on `rx` so
+                    // interactive feedback never queues behind video frames.
+                    let mut closed_during_control_flush = false;
+                    while let Ok((ctrl_instant, ctrl_val)) = rx.try_recv() {
+                        let latency = ctrl_instant.elapsed().as_millis() as i64;
+                        if latency > 1000 && matches!(&ctrl_val.union, Some(message::Union::AudioFrame(_))) {
+                            continue;
+                        }
+                        if matches!(
+                            &ctrl_val.union,
+                            Some(message::Union::Misc(m)) if matches!(&m.union, Some(misc::Union::StopService(_)))
+                        ) {
+                            conn.send_close_reason_no_retry("").await;
+                            conn.on_close("stop service", false).await;
+                            closed_during_control_flush = true;
+                            break;
+                        }
+                        if let Err(err) = conn.stream.send(&ctrl_val as &Message).await {
+                            conn.on_close(&err.to_string(), true).await;
+                            closed_during_control_flush = true;
+                            break;
                         }
                     }
-                    if let Err(err) = conn.stream.send(&value as &Message).await {
+                    if closed_during_control_flush {
+                        break;
+                    }
+                    // Note: never drop inter-coded P-frames in H.264/H.265 mid-GOP (would corrupt
+                    // subsequent reference frames); only if a newer keyframe or SwitchDisplay is
+                    // already queued ahead of an older frame in low-latency mode can we safely
+                    // fast-forward to that keyframe.
+                    let chosen_instant = instant;
+                    let chosen_value = value;
+                    if crate::is_low_latency_enabled()
+                        && matches!(&chosen_value.union, Some(message::Union::VideoFrame(_)))
+                    {
+                        let mut deferred: Vec<(Instant, Arc<Message>)> = Vec::new();
+                        let mut found_keyframe_idx: Option<usize> = None;
+                        while let Ok(next_item) = rx_video.try_recv() {
+                            let is_key = match &next_item.1.union {
+                                Some(message::Union::VideoFrame(vf)) => match &vf.union {
+                                    Some(video_frame::Union::H264s(fs)) | Some(video_frame::Union::H265s(fs)) => {
+                                        fs.frames.iter().any(|f| f.key)
+                                    }
+                                    Some(video_frame::Union::Vp8s(fs)) | Some(video_frame::Union::Vp9s(fs)) | Some(video_frame::Union::Av1s(fs)) => {
+                                        fs.frames.iter().any(|f| f.key)
+                                    }
+                                    _ => false,
+                                },
+                                _ => false,
+                            };
+                            deferred.push(next_item);
+                            if is_key {
+                                found_keyframe_idx = Some(deferred.len() - 1);
+                            }
+                        }
+                        if let Some(kidx) = found_keyframe_idx {
+                            // Safely skip stale pre-keyframe frames and send from the latest keyframe onward.
+                            let mut tail = deferred.split_off(kidx);
+                            let mut send_failed = false;
+                            for (fi, fv) in tail.drain(..) {
+                                if !conn.video_ack_required {
+                                    if let Some(message::Union::VideoFrame(vf)) = &fv.union {
+                                        video_service::notify_video_frame_fetched(vf.display as usize, id, Some(fi.into()));
+                                    }
+                                }
+                                if let Err(err) = conn.stream.send(&fv as &Message).await {
+                                    conn.on_close(&err.to_string(), true).await;
+                                    send_failed = true;
+                                    break;
+                                }
+                            }
+                            if send_failed {
+                                break;
+                            }
+                            continue;
+                        } else if !deferred.is_empty() {
+                            // Preserve reference order for non-keyframe GOP sequences.
+                            if !conn.video_ack_required {
+                                if let Some(message::Union::VideoFrame(vf)) = &chosen_value.union {
+                                    video_service::notify_video_frame_fetched(vf.display as usize, id, Some(chosen_instant.into()));
+                                }
+                            }
+                            if let Err(err) = conn.stream.send(&chosen_value as &Message).await {
+                                conn.on_close(&err.to_string(), true).await;
+                                break;
+                            }
+                            let mut send_failed = false;
+                            for (fi, fv) in deferred {
+                                if !conn.video_ack_required {
+                                    if let Some(message::Union::VideoFrame(vf)) = &fv.union {
+                                        video_service::notify_video_frame_fetched(vf.display as usize, id, Some(fi.into()));
+                                    }
+                                }
+                                if let Err(err) = conn.stream.send(&fv as &Message).await {
+                                    conn.on_close(&err.to_string(), true).await;
+                                    send_failed = true;
+                                    break;
+                                }
+                            }
+                            if send_failed {
+                                break;
+                            }
+                            continue;
+                        }
+                    }
+                    if !conn.video_ack_required {
+                        if let Some(message::Union::VideoFrame(vf)) = &chosen_value.union {
+                            video_service::notify_video_frame_fetched(vf.display as usize, id, Some(chosen_instant.into()));
+                        }
+                    }
+                    if let Err(err) = conn.stream.send(&chosen_value as &Message).await {
                         conn.on_close(&err.to_string(), true).await;
                         break;
                     }
@@ -7259,10 +7365,9 @@ mod raii {
                 shutdown_hooks::add_shutdown_hook(connection_shutdown_hook);
             });
             if conn_type == AuthConnType::Remote || conn_type == AuthConnType::ViewCamera {
-                video_service::VIDEO_QOS
-                    .lock()
-                    .unwrap()
-                    .on_connection_open(conn_id);
+                let mut qos = video_service::VIDEO_QOS.lock().unwrap();
+                qos.on_connection_open(conn_id);
+                qos.set_user_client_info(conn_id, &lr.my_platform, &lr.version);
             }
             Self(conn_id, conn_type)
         }

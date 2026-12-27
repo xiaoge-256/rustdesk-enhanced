@@ -292,6 +292,32 @@ impl<T: InvokeUiSession> Remote<T> {
 
                 loop {
                     tokio::select! {
+                        biased;
+                        d = self.receiver.recv() => {
+                            if let Some(mut d) = d {
+                                // Coalesce consecutive pure mouse-move events when queued so cursor
+                                // control stays instantaneous without trailing backlog.
+                                let mut pending_after: Option<Data> = None;
+                                if is_pure_mouse_move(&d) {
+                                    while let Ok(next_d) = self.receiver.try_recv() {
+                                        if is_pure_mouse_move(&next_d) {
+                                            d = next_d;
+                                        } else {
+                                            pending_after = Some(next_d);
+                                            break;
+                                        }
+                                    }
+                                }
+                                if !self.handle_msg_from_ui(d, &mut peer).await {
+                                    break;
+                                }
+                                if let Some(next_d) = pending_after {
+                                    if !self.handle_msg_from_ui(next_d, &mut peer).await {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                         res = peer.next() => {
                             if let Some(res) = res {
                                 match res {
@@ -320,13 +346,6 @@ impl<T: InvokeUiSession> Remote<T> {
                                     self.handler.msgbox("error", "Connection Error", "Reset by the peer", "");
                                 }
                                 break;
-                            }
-                        }
-                        d = self.receiver.recv() => {
-                            if let Some(d) = d {
-                                if !self.handle_msg_from_ui(d, &mut peer).await {
-                                    break;
-                                }
                             }
                         }
                         _msg = rx_clip_client.recv() => {
@@ -3405,6 +3424,46 @@ mod tests {
         let capped = compute_target_auto_fps(16, 18, 60, Some(16), 0, false, true, true);
         assert_eq!(capped, 18);
     }
+
+    #[test]
+    fn pure_mouse_move_detection_only_coalesces_plain_moves() {
+        let mut move_msg = Message::new();
+        move_msg.set_mouse_event(MouseEvent {
+            mask: 0,
+            x: 100,
+            y: 200,
+            ..Default::default()
+        });
+        assert!(is_pure_mouse_move(&Data::Message(move_msg)));
+
+        let mut click_msg = Message::new();
+        click_msg.set_mouse_event(MouseEvent {
+            mask: 1,
+            x: 100,
+            y: 200,
+            ..Default::default()
+        });
+        assert!(!is_pure_mouse_move(&Data::Message(click_msg)));
+
+        let mut key_msg = Message::new();
+        key_msg.set_key_event(KeyEvent {
+            down: true,
+            ..Default::default()
+        });
+        assert!(!is_pure_mouse_move(&Data::Message(key_msg)));
+    }
+}
+
+#[inline]
+fn is_pure_mouse_move(d: &Data) -> bool {
+    matches!(
+        d,
+        Data::Message(msg)
+            if matches!(
+                &msg.union,
+                Some(message::Union::MouseEvent(me)) if me.mask == 0
+            )
+    )
 }
 
 #[cfg(test)]

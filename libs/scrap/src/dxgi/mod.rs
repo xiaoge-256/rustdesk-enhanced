@@ -67,6 +67,7 @@ pub struct Capturer {
     output_texture: bool,
     adapter_desc1: DXGI_ADAPTER_DESC1,
     rotate: Rotate,
+    scale: Option<ScaleProcessor>,
     frame_state: FrameState,
     hdr: Option<hdr::HdrToSdr>,
 }
@@ -118,6 +119,10 @@ impl Capturer {
             res = wrap_hresult(unsafe {
                 let hres = Self::duplicate_output(&display, device.0, &mut duplication);
                 if hres != S_OK {
+                    hbb_common::log::warn!(
+                        "DXGI DuplicateOutput failed (hr={:#x}), falling back to GDI",
+                        hres as u32
+                    );
                     gdi_capturer = display.create_gdi();
                     println!("Fallback to GDI");
                     if gdi_capturer.is_some() {
@@ -186,6 +191,7 @@ impl Capturer {
             output_texture: false,
             adapter_desc1,
             rotate,
+            scale: None,
             frame_state: FrameState::Idle,
             hdr: None,
         })
@@ -435,6 +441,218 @@ impl Capturer {
     #[cfg(feature = "vram")]
     pub fn set_output_texture(&mut self, texture: bool) {
         self.output_texture = texture;
+    }
+
+    #[cfg(feature = "vram")]
+    pub fn set_output_scale(&mut self, target_w: usize, target_h: usize) -> bool {
+        if target_w == 0
+            || target_h == 0
+            || (target_w >= self.width && target_h >= self.height)
+            || self.is_gdi()
+            || self.device.is_null()
+            || self.context.is_null()
+        {
+            self.scale = None;
+            return false;
+        }
+        if let Some(existing) = self.scale.as_ref() {
+            if existing.target_width == target_w && existing.target_height == target_h {
+                return true;
+            }
+        }
+        self.scale = Self::create_scale_processor(
+            self.device.0,
+            self.context.0,
+            self.width,
+            self.height,
+            target_w,
+            target_h,
+        );
+        self.scale.is_some()
+    }
+
+    #[cfg(feature = "vram")]
+    fn create_scale_processor(
+        device: *mut ID3D11Device,
+        context: *mut ID3D11DeviceContext,
+        src_w: usize,
+        src_h: usize,
+        dst_w: usize,
+        dst_h: usize,
+    ) -> Option<ScaleProcessor> {
+        if device.is_null() || context.is_null() || src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+            return None;
+        }
+        unsafe {
+            let mut video_context: *mut ID3D11VideoContext = ptr::null_mut();
+            (*context).QueryInterface(
+                &IID_ID3D11VideoContext,
+                &mut video_context as *mut *mut _ as *mut *mut _,
+            );
+            let video_context = ComPtr(video_context);
+            if video_context.is_null() {
+                return None;
+            }
+
+            let mut video_device: *mut ID3D11VideoDevice = ptr::null_mut();
+            (*device).QueryInterface(
+                &IID_ID3D11VideoDevice,
+                &mut video_device as *mut *mut _ as *mut *mut _,
+            );
+            let video_device = ComPtr(video_device);
+            if video_device.is_null() {
+                return None;
+            }
+
+            let content_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputFrameRate: DXGI_RATIONAL {
+                    Numerator: 60,
+                    Denominator: 1,
+                },
+                InputWidth: src_w as _,
+                InputHeight: src_h as _,
+                OutputFrameRate: DXGI_RATIONAL {
+                    Numerator: 60,
+                    Denominator: 1,
+                },
+                OutputWidth: dst_w as _,
+                OutputHeight: dst_h as _,
+                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+            };
+            let mut video_processor_enum: *mut ID3D11VideoProcessorEnumerator = ptr::null_mut();
+            let hr = (*video_device.0).CreateVideoProcessorEnumerator(
+                &content_desc,
+                &mut video_processor_enum,
+            );
+            let video_processor_enum = ComPtr(video_processor_enum);
+            if hr != S_OK || video_processor_enum.is_null() {
+                hbb_common::log::warn!(
+                    "D3D11 VPP scale CreateVideoProcessorEnumerator failed: hr={:#x}",
+                    hr as u32
+                );
+                return None;
+            }
+
+            let mut video_processor: *mut ID3D11VideoProcessor = ptr::null_mut();
+            let hr = (*video_device.0).CreateVideoProcessor(
+                video_processor_enum.0,
+                0,
+                &mut video_processor,
+            );
+            let video_processor = ComPtr(video_processor);
+            if hr != S_OK || video_processor.is_null() {
+                hbb_common::log::warn!(
+                    "D3D11 VPP scale CreateVideoProcessor failed: hr={:#x}",
+                    hr as u32
+                );
+                return None;
+            }
+
+            (*video_context.0).VideoProcessorSetStreamAutoProcessingMode(
+                video_processor.0,
+                0,
+                FALSE,
+            );
+            (*video_context.0).VideoProcessorSetStreamFrameFormat(
+                video_processor.0,
+                0,
+                D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            );
+            (*video_context.0).VideoProcessorSetStreamSourceRect(
+                video_processor.0,
+                0,
+                TRUE,
+                &RECT {
+                    left: 0,
+                    top: 0,
+                    right: src_w as _,
+                    bottom: src_h as _,
+                },
+            );
+            let dst_rect = RECT {
+                left: 0,
+                top: 0,
+                right: dst_w as _,
+                bottom: dst_h as _,
+            };
+            (*video_context.0).VideoProcessorSetStreamDestRect(
+                video_processor.0,
+                0,
+                TRUE,
+                &dst_rect,
+            );
+            (*video_context.0).VideoProcessorSetOutputTargetRect(
+                video_processor.0,
+                TRUE,
+                &dst_rect,
+            );
+
+            let tex_desc = D3D11_TEXTURE2D_DESC {
+                Width: dst_w as u32,
+                Height: dst_h as u32,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
+                CPUAccessFlags: 0,
+                MiscFlags: D3D11_RESOURCE_MISC_SHARED,
+            };
+            let mut scaled_texture: *mut ID3D11Texture2D = ptr::null_mut();
+            let hr = (*device).CreateTexture2D(&tex_desc, ptr::null(), &mut scaled_texture);
+            let scaled_texture = ComPtr(scaled_texture);
+            if hr != S_OK || scaled_texture.is_null() {
+                hbb_common::log::warn!(
+                    "D3D11 VPP scale CreateTexture2D({}x{}) failed: hr={:#x}",
+                    dst_w,
+                    dst_h,
+                    hr as u32
+                );
+                return None;
+            }
+
+            let mut output_view_desc: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC = mem::zeroed();
+            output_view_desc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+            output_view_desc.u.Texture2D_mut().MipSlice = 0;
+            let mut output_view = ptr::null_mut();
+            let hr = (*video_device.0).CreateVideoProcessorOutputView(
+                scaled_texture.0 as *mut _,
+                video_processor_enum.0 as *mut _,
+                &output_view_desc,
+                &mut output_view,
+            );
+            let output_view = ComPtr(output_view);
+            if hr != S_OK || output_view.is_null() {
+                hbb_common::log::warn!(
+                    "D3D11 VPP scale CreateVideoProcessorOutputView failed: hr={:#x}",
+                    hr as u32
+                );
+                return None;
+            }
+
+            hbb_common::log::info!(
+                "D3D11 GPU VPP downscale initialized: {}x{} -> {}x{}",
+                src_w,
+                src_h,
+                dst_w,
+                dst_h
+            );
+            Some(ScaleProcessor {
+                video_context,
+                video_device,
+                video_processor_enum,
+                video_processor,
+                texture: scaled_texture,
+                output_view,
+                target_width: dst_w,
+                target_height: dst_h,
+            })
+        }
     }
 
     /// Probe duplication access without copying or mapping desktop pixels.
@@ -713,6 +931,41 @@ impl Capturer {
                             );
                             final_texture = self.rotate.texture.0 .0 as *mut c_void;
                             rotation = 0;
+                        }
+                    }
+                }
+            }
+            if rotation == 0 && !final_texture.is_null() {
+                if let Some(scale) = self.scale.as_ref() {
+                    let input_view_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                        FourCC: 0,
+                        ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                        Texture2D: D3D11_TEX2D_VPIV {
+                            ArraySlice: 0,
+                            MipSlice: 0,
+                        },
+                    };
+                    let mut input_view = ptr::null_mut();
+                    let hr = (*scale.video_device.0).CreateVideoProcessorInputView(
+                        final_texture as *mut _,
+                        scale.video_processor_enum.0 as *mut _,
+                        &input_view_desc,
+                        &mut input_view,
+                    );
+                    if hr == S_OK && !input_view.is_null() {
+                        let input_view = ComPtr(input_view);
+                        let mut stream_data: D3D11_VIDEO_PROCESSOR_STREAM = mem::zeroed();
+                        stream_data.Enable = TRUE;
+                        stream_data.pInputSurface = input_view.0;
+                        let blt_hr = (*scale.video_context.0).VideoProcessorBlt(
+                            scale.video_processor.0,
+                            scale.output_view.0,
+                            0,
+                            1,
+                            &stream_data,
+                        );
+                        if blt_hr == S_OK {
+                            final_texture = scale.texture.0 as *mut c_void;
                         }
                     }
                 }
@@ -1054,4 +1307,15 @@ struct Rotate {
     video_processor_enum: ComPtr<ID3D11VideoProcessorEnumerator>,
     video_processor: ComPtr<ID3D11VideoProcessor>,
     texture: (ComPtr<ID3D11Texture2D>, bool),
+}
+
+struct ScaleProcessor {
+    video_context: ComPtr<ID3D11VideoContext>,
+    video_device: ComPtr<ID3D11VideoDevice>,
+    video_processor_enum: ComPtr<ID3D11VideoProcessorEnumerator>,
+    video_processor: ComPtr<ID3D11VideoProcessor>,
+    texture: ComPtr<ID3D11Texture2D>,
+    output_view: ComPtr<ID3D11VideoProcessorOutputView>,
+    target_width: usize,
+    target_height: usize,
 }

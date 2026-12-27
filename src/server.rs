@@ -131,6 +131,7 @@ pub fn new_for_test() -> ServerPtr {
 }
 
 pub fn new() -> ServerPtr {
+    crate::common::ensure_auto_turn_ice_servers();
     let mut server = Server {
         connections: HashMap::new(),
         services: HashMap::new(),
@@ -193,6 +194,16 @@ async fn accept_connection_(
     // there is TIME_WAIT before socket really released, so sometimes we
     // see "Only one usage of each socket address is normally permitted" on windows sometimes,
     let listener = new_listener(local_addr, true).await?;
+    accept_connection_on_listener_(server, listener, secure, meta, slot).await
+}
+
+async fn accept_connection_on_listener_(
+    server: ServerPtr,
+    listener: tokio::net::TcpListener,
+    secure: bool,
+    meta: ConnectionMeta,
+    slot: crate::rendezvous_mediator::PunchSlot,
+) -> ResultType<()> {
     log::info!("Server listening on: {}", &listener.local_addr()?);
     if let Ok((stream, addr)) = timeout(CONNECT_TIMEOUT, listener.accept()).await? {
         // The peer is in: the place goes back before the session runs, as every punch's does.
@@ -363,6 +374,19 @@ pub(crate) async fn accept_connection(
     slot: crate::rendezvous_mediator::PunchSlot,
 ) {
     if let Err(err) = accept_connection_(server, socket, secure, meta, slot).await {
+        log::warn!("Failed to accept connection from {}: {}", peer_addr, err);
+    }
+}
+
+pub(crate) async fn accept_connection_with_listener(
+    server: ServerPtr,
+    listener: tokio::net::TcpListener,
+    peer_addr: SocketAddr,
+    secure: bool,
+    meta: ConnectionMeta,
+    slot: crate::rendezvous_mediator::PunchSlot,
+) {
+    if let Err(err) = accept_connection_on_listener_(server, listener, secure, meta, slot).await {
         log::warn!("Failed to accept connection from {}: {}", peer_addr, err);
     }
 }

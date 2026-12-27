@@ -74,6 +74,11 @@ impl TraitCapturer for Capturer {
     fn set_output_texture(&mut self, texture: bool) {
         self.inner.set_output_texture(texture);
     }
+
+    #[cfg(feature = "vram")]
+    fn set_output_scale(&mut self, width: usize, height: usize) -> bool {
+        self.inner.set_output_scale(width, height)
+    }
 }
 
 pub struct PixelBuffer<'a> {

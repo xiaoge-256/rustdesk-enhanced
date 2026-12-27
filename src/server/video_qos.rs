@@ -52,7 +52,48 @@ pub const FPS: u32 = 30;
 pub const MIN_FPS: u32 = 1;
 pub const MAX_FPS: u32 = 120;
 pub const INIT_FPS: u32 = 15;
+const LOW_LATENCY_INIT_FPS: u32 = 30;
+const LOW_LATENCY_DELAY_THRESHOLD_MS: u32 = 220;
 const MIN_AUTO_FPS: u32 = 5;
+const ADAPTIVE_MOBILE_SCALE_MIN_VERSION: &str = "1.5.19";
+const ADAPTIVE_MOBILE_MAX_WIDTH: usize = 1920;
+const ADAPTIVE_MOBILE_MAX_HEIGHT: usize = 1080;
+
+#[inline]
+fn init_fps_for_mode(low_latency: bool) -> u32 {
+    if low_latency {
+        LOW_LATENCY_INIT_FPS
+    } else {
+        INIT_FPS
+    }
+}
+
+#[inline]
+fn delay_threshold_for_mode(low_latency: bool) -> u32 {
+    if low_latency {
+        // Tolerate minor random jitter without backing off FPS (aligned with low-latency streaming).
+        LOW_LATENCY_DELAY_THRESHOLD_MS
+    } else {
+        DELAY_THRESHOLD_150MS
+    }
+}
+
+pub fn compute_mobile_scaled_dimensions(src_w: usize, src_h: usize) -> (usize, usize) {
+    if src_w == 0 || src_h == 0 {
+        return (src_w, src_h);
+    }
+    if src_w <= ADAPTIVE_MOBILE_MAX_WIDTH && src_h <= ADAPTIVE_MOBILE_MAX_HEIGHT {
+        return (src_w, src_h);
+    }
+    let scale_w = ADAPTIVE_MOBILE_MAX_WIDTH as f64 / src_w as f64;
+    let scale_h = ADAPTIVE_MOBILE_MAX_HEIGHT as f64 / src_h as f64;
+    let scale = scale_w.min(scale_h);
+    let mut dst_w = ((src_w as f64 * scale).round() as usize) & !1;
+    let mut dst_h = ((src_h as f64 * scale).round() as usize) & !1;
+    dst_w = dst_w.clamp(2, ADAPTIVE_MOBILE_MAX_WIDTH & !1);
+    dst_h = dst_h.clamp(2, ADAPTIVE_MOBILE_MAX_HEIGHT & !1);
+    (dst_w, dst_h)
+}
 
 // Bitrate ratio constants for different quality levels
 const BR_MAX: f32 = 40.0; // 2000 * 2 / 100
@@ -99,18 +140,20 @@ impl UserDelay {
         delay: u32,
         bitrate_first: bool,
         braked: bool,
+        low_latency: bool,
     ) -> u32 {
         // A spike stays in the average for several samples; confirm congestion with fresh samples.
         let delay = delay.saturating_sub(self.rtt_calculator.get_rtt().unwrap_or_default());
+        let delay_threshold = delay_threshold_for_mode(low_latency);
         if let Some(samples) = self.samples_since_restore.as_mut() {
             *samples = samples.saturating_add(1);
         }
-        if delay < DELAY_THRESHOLD_150MS {
+        if delay < delay_threshold {
             self.consecutive_bad_samples = 0;
             self.fps_bad_samples = 0;
             self.replies_after_bitrate_reduction = None;
             self.good_samples = (self.good_samples + 1).min(3);
-            return self.recover(current_fps, fps);
+            return self.recover(current_fps, fps, low_latency);
         }
         self.consecutive_bad_samples = (self.consecutive_bad_samples + 1).min(3);
         self.fps_bad_samples = (self.fps_bad_samples + 1).min(3);
@@ -155,12 +198,20 @@ impl UserDelay {
 
     // Fresh low-delay replies permit recovery even while the average contains a spike:
     // a little at first, then back to the level held before congestion.
-    fn recover(&mut self, current_fps: u32, fps: u32) -> u32 {
-        let gradual = current_fps + (current_fps / 10).max(1);
+    fn recover(&mut self, current_fps: u32, fps: u32, low_latency: bool) -> u32 {
+        let gradual = if low_latency {
+            current_fps + (current_fps / 5).max(2)
+        } else {
+            current_fps + (current_fps / 10).max(1)
+        };
         let level = self
             .fps_before_congestion
             .filter(|level| *level > current_fps);
         match (self.good_samples, level) {
+            (1, Some(level)) if low_latency => {
+                // Fast half-step bounce back on the very first clean reply in low-latency mode.
+                fps.max(current_fps + ((level - current_fps) / 2).max(2))
+            }
             (2 | 3, Some(level)) => {
                 self.fps_before_congestion = None;
                 self.samples_since_restore = Some(0);
@@ -168,7 +219,11 @@ impl UserDelay {
             }
             (3, None) => {
                 self.fps_before_congestion = None;
-                fps.max(current_fps + (current_fps / 5).max(2))
+                if low_latency {
+                    fps.max(current_fps + (current_fps / 4).max(3))
+                } else {
+                    fps.max(current_fps + (current_fps / 5).max(2))
+                }
             }
             _ => gradual,
         }
@@ -266,6 +321,8 @@ struct UserData {
     delay: UserDelay,
     record: bool,
     joined_at: Option<Instant>, // set by on_connection_open; the start-up guard's clock
+    platform: String,
+    version_number: i64,
 }
 
 impl UserData {
@@ -296,6 +353,7 @@ pub struct VideoQoS {
     bitrate_store: u32,
     adjust_ratio_instant: Instant,
     abr_config: bool,
+    low_latency: bool,
     first_reply_adjusts_ratio: bool, // false on Linux, where it can create vaapi twice
     #[cfg(test)]
     test_now: Option<Instant>,
@@ -311,6 +369,7 @@ impl Default for VideoQoS {
             bitrate_store: 0,
             adjust_ratio_instant: Instant::now(),
             abr_config: true,
+            low_latency: !cfg!(test) && crate::is_low_latency_enabled(),
             first_reply_adjusts_ratio: !cfg!(target_os = "linux"),
             #[cfg(test)]
             test_now: None,
@@ -400,6 +459,35 @@ impl VideoQoS {
         };
         self.users.insert(id, user);
         self.abr_config = Config::get_option("enable-abr") != "N";
+        #[cfg(not(test))]
+        {
+            self.low_latency = crate::is_low_latency_enabled();
+        }
+    }
+
+    pub fn set_user_client_info(&mut self, id: i32, platform: &str, version: &str) {
+        if let Some(user) = self.users.get_mut(&id) {
+            user.platform = platform.to_owned();
+            user.version_number = hbb_common::get_version_number(version);
+        }
+    }
+
+    /// Returns adaptive encode dimensions when all connected viewers are mobile clients
+    /// that support GPU SurfaceTexture / scaled rendering (>= v1.5.19). Desktop viewers
+    /// and older clients always receive native 1:1 capture dimensions.
+    pub fn target_encode_dimensions(&self, src_w: usize, src_h: usize) -> (usize, usize) {
+        if !self.low_latency || self.users.is_empty() || self.record() {
+            return (src_w, src_h);
+        }
+        let min_ver = hbb_common::get_version_number(ADAPTIVE_MOBILE_SCALE_MIN_VERSION);
+        let all_adaptive_mobile = self.users.values().all(|u| {
+            u.platform.eq_ignore_ascii_case("Android") && u.version_number >= min_ver
+        });
+        if all_adaptive_mobile {
+            compute_mobile_scaled_dimensions(src_w, src_h)
+        } else {
+            (src_w, src_h)
+        }
     }
 
     // Clean up user session
@@ -478,6 +566,7 @@ impl VideoQoS {
         // Calculate minimum acceptable delay-fps product
         let dividend_ms = DELAY_THRESHOLD_150MS * min_fps;
 
+        let low_latency = self.low_latency;
         let mut adjust_ratio = false;
         let mut reduce_bitrate = false;
         if let Some(user) = self.users.get_mut(&id) {
@@ -492,18 +581,25 @@ impl VideoQoS {
             user.delay.add_delay(delay);
             let mut avg_delay = user.delay.avg_delay();
             avg_delay = avg_delay.max(10);
-            // Each viewer adapts from its own target, starts at INIT_FPS and is capped
+            // Each viewer adapts from its own target, starts at init_fps_for_mode() and is capped
             // by its own limit.  The stream follows the slowest viewer in adjust_fps;
             // neither that minimum nor another viewer's limit feeds back into it.
             let user_cap = user.fps_cap();
-            let current_fps = user.delay.fps.unwrap_or(INIT_FPS.min(user_cap));
+            let current_fps = user
+                .delay
+                .fps
+                .unwrap_or(init_fps_for_mode(low_latency).min(user_cap));
             let mut fps = current_fps;
+            let delay_threshold = delay_threshold_for_mode(low_latency);
 
             // Adaptive FPS adjustment based on network delay:
             if avg_delay < 50 {
                 user.delay.quick_increase_fps_count += 1;
                 let mut step = if fps < normal_fps { 1 } else { 0 };
-                if user.delay.quick_increase_fps_count >= 3 {
+                if user.delay.quick_increase_fps_count >= 2 && low_latency {
+                    user.delay.quick_increase_fps_count = 0;
+                    step = 6;
+                } else if user.delay.quick_increase_fps_count >= 3 {
                     // After 3 consecutive good samples, increase more aggressively
                     user.delay.quick_increase_fps_count = 0;
                     step = 5;
@@ -520,14 +616,14 @@ impl VideoQoS {
                     0
                 };
                 fps = min_fps.max(fps + step);
-            } else if avg_delay < DELAY_THRESHOLD_150MS {
+            } else if avg_delay < delay_threshold {
                 fps = min_fps.max(fps);
             } else {
-                let devide_fps = ((fps as f32) / (avg_delay as f32 / DELAY_THRESHOLD_150MS as f32))
+                let devide_fps = ((fps as f32) / (avg_delay as f32 / delay_threshold as f32))
                     .ceil() as u32;
-                if avg_delay < 200 {
+                if avg_delay < delay_threshold + 60 {
                     fps = min_fps.max(devide_fps);
-                } else if avg_delay < 300 {
+                } else if avg_delay < 350 {
                     fps = min_fps.min(devide_fps);
                 } else if avg_delay < 600 {
                     fps = dividend_ms / avg_delay;
@@ -536,7 +632,7 @@ impl VideoQoS {
                 }
             }
 
-            if avg_delay < DELAY_THRESHOLD_150MS {
+            if avg_delay < delay_threshold {
                 user.delay.increase_fps_count += 1;
             } else {
                 user.delay.increase_fps_count = 0;
@@ -557,9 +653,14 @@ impl VideoQoS {
                 fps = fps.max(min_fps);
             }
             fps = fps.max(MIN_AUTO_FPS.min(user_cap));
-            fps = user
-                .delay
-                .limit_fps_change(current_fps, fps, delay, bitrate_first, braked);
+            fps = user.delay.limit_fps_change(
+                current_fps,
+                fps,
+                delay,
+                bitrate_first,
+                braked,
+                low_latency,
+            );
             fps = user
                 .delay
                 .accelerate_startup(current_fps, fps, user_cap, delay, braked);
@@ -817,21 +918,22 @@ impl VideoQoS {
     // Adjust fps based on network delay and user response time
     fn adjust_fps(&mut self) {
         let highest_fps = self.highest_fps();
+        let init_fps = init_fps_for_mode(self.low_latency);
         // Get minimum fps from all users
         let mut fps = self
             .users
             .iter()
-            .map(|u| u.1.delay.fps.unwrap_or(INIT_FPS))
+            .map(|u| u.1.delay.fps.unwrap_or(init_fps))
             .min()
-            .unwrap_or(INIT_FPS);
+            .unwrap_or(init_fps);
 
-        // Every viewer inside its first second keeps the stream at INIT_FPS to
+        // Every viewer inside its first second keeps the stream at init_fps to
         // ensure stability; each viewer carries its own start-up clock.
         if self.users.values().any(|u| {
             u.joined_at
                 .is_some_and(|joined| self.since(joined).as_secs() < 1)
         }) {
-            fps = fps.min(INIT_FPS);
+            fps = fps.min(init_fps);
         }
 
         // Ensure fps stays within valid range
@@ -967,6 +1069,57 @@ mod tests {
         );
         qos.user_network_delay(1, 10);
         assert_eq!(qos.fps(), FPS, "ordinary recovery can still reach the cap");
+    }
+
+    #[test]
+    fn low_latency_qos_tolerates_jitter_and_recovers_quickly() {
+        let mut qos = VideoQoS::default();
+        qos.low_latency = true;
+        qos.advance_ms(2000);
+        qos.on_connection_open(1);
+        // Starts directly at 30 fps in low-latency mode
+        qos.user_network_delay(1, 30);
+        assert_eq!(qos.fps(), 30);
+        // 200ms excess delay (< 220ms threshold) does not trigger backoff
+        for _ in 0..4 {
+            qos.user_network_delay(1, 210);
+            assert_eq!(qos.fps(), 30);
+        }
+        // After a real stall timeout, first clean reply rebounds half-way immediately
+        qos.user_delay_response_elapsed(1, 3000);
+        assert_eq!(qos.fps(), 7);
+        qos.user_network_delay(1, 3200);
+        qos.user_network_delay(1, 30);
+        assert!(qos.fps() >= 18, "expected fast half-step bounce, got {}", qos.fps());
+        qos.user_network_delay(1, 30);
+        assert_eq!(qos.fps(), 30);
+    }
+
+    #[test]
+    fn adaptive_mobile_scaling_only_applies_to_compatible_mobile_viewers() {
+        assert_eq!(compute_mobile_scaled_dimensions(3840, 2160), (1920, 1080));
+        assert_eq!(compute_mobile_scaled_dimensions(2560, 1440), (1920, 1080));
+        assert_eq!(compute_mobile_scaled_dimensions(3440, 1440), (1920, 804));
+        assert_eq!(compute_mobile_scaled_dimensions(1920, 1080), (1920, 1080));
+
+        let mut qos = VideoQoS::default();
+        qos.low_latency = true;
+        qos.on_connection_open(1);
+        qos.set_user_client_info(1, "Android", "1.5.19");
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (1920, 1080));
+
+        // Older Android client stays native
+        qos.set_user_client_info(1, "Android", "1.5.18");
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
+
+        // Restoring compatible Android re-enables downscaling
+        qos.set_user_client_info(1, "Android", "1.5.19");
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (1920, 1080));
+
+        // A desktop viewer joining forces native 4K
+        qos.on_connection_open(2);
+        qos.set_user_client_info(2, "Windows", "1.5.19");
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
     }
 
     mod adaptation;

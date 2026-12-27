@@ -144,6 +144,11 @@ pub trait TraitCapturer {
 
     #[cfg(feature = "vram")]
     fn set_output_texture(&mut self, texture: bool);
+
+    #[cfg(feature = "vram")]
+    fn set_output_scale(&mut self, _width: usize, _height: usize) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

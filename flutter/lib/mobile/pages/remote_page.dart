@@ -27,7 +27,7 @@ import '../utils/mobile_remote_bridge.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/peer_thumbnail_store.dart';
-import '../widgets/mobile_remote_controls.dart';
+import '../widgets/uu_remote_controls.dart';
 
 final initText = '1' * 1024;
 
@@ -103,7 +103,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showMouseButtons = true;
   bool _avoidCutout = true;
   bool _showVirtualKeyboard = false;
-  MobileKeyboardTab _keyboardTab = MobileKeyboardTab.ime;
+  UuKeyboardTab _keyboardTab = UuKeyboardTab.ime;
   bool _showGameOverlay = false;
   MobileRemoteOrientationMode _orientationMode =
       MobileRemoteOrientationMode.auto;
@@ -159,6 +159,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
     } else {
       _textController.addListener(_onFlutterTextControllerChanged);
+    }
+    if (isAndroid && !isWeb) {
+      MobileRemoteBridge.attachHwVideoReadyCallback((display, width, height) {
+        if (!mounted) return;
+        unawaited(gFFI.imageModel.markHwVideoReady(display));
+      });
+      unawaited(_acquireHwVideoSurface(0));
     }
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
@@ -241,6 +248,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     _orientationResizeTimer?.cancel();
+    if (isAndroid && !isWeb) {
+      MobileRemoteBridge.detachHwVideoReadyCallback();
+      gFFI.imageModel.clearHwTextures();
+      unawaited(MobileRemoteBridge.releaseAllHwVideoTextures());
+    }
     if (_useNativeAndroidIme) {
       _nativeImeActive = false;
       MobileRemoteBridge.detachImeCallbacks();
@@ -289,6 +301,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // The inner logic of `on_voice_call_closed` will check if the voice call is active.
     // Only one client is considered here for now.
     gFFI.chatModel.onVoiceCallClosed("End connection");
+  }
+
+  Future<void> _acquireHwVideoSurface(int display) async {
+    if (!isAndroid || isWeb || display < 0) return;
+    final tid = await MobileRemoteBridge.acquireHwVideoTexture(display);
+    if (tid != null && mounted) {
+      gFFI.imageModel.setHwTextureId(display, tid);
+    }
   }
 
   @override
@@ -548,7 +568,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _showGestureHelp = false;
       _showGameOverlay = false;
       _showControlDrawer = false;
-      _keyboardTab = MobileKeyboardTab.ime;
+      _keyboardTab = UuKeyboardTab.ime;
       _showVirtualKeyboard = true;
     });
     openKeyboard();
@@ -899,7 +919,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     _showEdit = false;
                                     _showGestureHelp = false;
                                     _showGameOverlay = false;
-                                    _keyboardTab = MobileKeyboardTab.pcKeyboard;
+                                    _keyboardTab = UuKeyboardTab.pcKeyboard;
                                     _showVirtualKeyboard =
                                         !_showVirtualKeyboard;
                                   });
@@ -914,7 +934,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                       _showEdit = false;
                                       _showGestureHelp = false;
                                       _showGameOverlay = false;
-                                      _keyboardTab = MobileKeyboardTab.ime;
+                                      _keyboardTab = UuKeyboardTab.ime;
                                       _showVirtualKeyboard = true;
                                     });
                                   }),
@@ -992,7 +1012,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           Positioned(
             top: 10,
             left: 10,
-            child: MobileLatencyPill(
+            child: UuMobileLatencyPill(
               ffi: gFFI,
               onTap: _openControlCenter,
             ),
@@ -1045,7 +1065,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             !inputModel.isViewOnly &&
             !inputModel.isViewCamera)
           Positioned.fill(
-            child: MobileGameOverlay(
+            child: UuMobileGameOverlay(
               inputModel: inputModel,
               onClose: () => setState(() => _showGameOverlay = false),
             ),
@@ -1060,7 +1080,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               showGestureHelp: _showGestureHelp);
         }),
         Positioned.fill(
-          child: MobileMouseOverlays(
+          child: UuMobileMouseOverlays(
             ffi: gFFI,
             inputModel: inputModel,
             showMouseButtons: _showMouseButtons,
@@ -1076,7 +1096,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             left: 0,
             right: 0,
             bottom: 0,
-            child: MobileVirtualKeyboard(
+            child: UuMobileVirtualKeyboard(
               ffi: gFFI,
               inputModel: inputModel,
               initialTab: _keyboardTab,
@@ -1101,7 +1121,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
         if (!_showControlDrawer)
           Positioned.fill(
-            child: MobileFloatingBall(
+            child: UuMobileFloatingBall(
               ffi: gFFI,
               keyboardOpen: _showVirtualKeyboard,
               gameOverlayOpen: _showGameOverlay,
@@ -1110,7 +1130,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
         if (_showControlDrawer)
           Positioned.fill(
-            child: MobileRightControlDrawer(
+            child: UuMobileRightControlDrawer(
               ffi: gFFI,
               inputModel: inputModel,
               showBottomBar: _showBar,
@@ -1683,6 +1703,40 @@ class ImagePaint extends StatelessWidget {
       }
     }
     final adjust = c.getAdjustY();
+    final curDisplay = ffiModel.pi.currentDisplay;
+    final hwTid = m.getReadyHwTextureId(curDisplay);
+    final rect = ffiModel.pi.getDisplayRect(curDisplay);
+    if (hwTid != null &&
+        rect != null &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        !c.x.isNaN &&
+        !c.y.isNaN &&
+        s > 0) {
+      return SizedBox.expand(
+        child: Stack(
+          children: [
+            Positioned(
+              left: c.x,
+              top: c.y + adjust,
+              width: rect.width * s,
+              height: rect.height * s,
+              child: Texture(
+                textureId: hwTid,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (m.image != null &&
+        rect != null &&
+        m.image!.width > 0 &&
+        rect.width > 0 &&
+        (m.image!.width - rect.width).abs() > 2) {
+      s = s * (rect.width / m.image!.width);
+    }
     return CustomPaint(
       painter: ImagePainter(
           image: m.image, x: c.x / s, y: (c.y + adjust) / s, scale: s),
