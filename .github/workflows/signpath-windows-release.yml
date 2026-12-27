@@ -18,7 +18,8 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   # Stage 1: Reproducible build on GitHub-hosted runners via the standard workflow
