@@ -1071,7 +1071,7 @@ pub fn check_software_update() {
     if config::option2bool(keys::OPTION_ENABLE_CHECK_UPDATE, &opt) {
         std::thread::spawn(move || {
             #[cfg(any(target_os = "windows", target_os = "android"))]
-            allow_err!(check_tencent_software_update());
+            allow_err!(check_custom_software_update());
             #[cfg(not(any(target_os = "windows", target_os = "android")))]
             allow_err!(do_check_software_update());
         });
@@ -1079,12 +1079,12 @@ pub fn check_software_update() {
 }
 
 #[cfg(any(target_os = "windows", target_os = "android"))]
-pub(crate) fn check_tencent_software_update() -> ResultType<()> {
+pub(crate) fn check_custom_software_update() -> ResultType<()> {
     #[cfg(target_os = "windows")]
     let update_msi = crate::platform::is_msi_installed()? && !crate::is_custom_client();
     #[cfg(not(target_os = "windows"))]
     let update_msi = false;
-    let update = crate::updater::verified_tencent_update_artifact(
+    let update = crate::updater::verified_custom_update_artifact(
         crate::updater::current_update_artifact_query(update_msi),
     )?;
     let Some(artifact) = update else {
@@ -1106,7 +1106,7 @@ pub(crate) fn check_tencent_software_update() -> ResultType<()> {
     let version = artifact.version;
     let artifact_url = artifact.url;
     let artifact_size = artifact.size;
-    let update_url = format!("{}releases/{version}/", crate::updater::TENCENT_UPDATE_BASE_URL);
+    let update_url = format!("{}releases/{version}/", crate::updater::CUSTOM_UPDATE_BASE_URL);
     *SOFTWARE_UPDATE_URL.lock().unwrap() = update_url.clone();
     #[cfg(feature = "flutter")]
     {
