@@ -209,14 +209,7 @@ cargo test --lib --features flutter,hwcodec,vram wallpaper_sync
 
 ---
 
-## 六、代码签名声明、开源协议与致谢
+## 六、开源协议与致谢
 
-### Code Signing Policy
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- 完整签名治理政策、角色分工与隐私声明详见 [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md)。
-- 正式签名工作流见 [.github/workflows/signpath-windows-release.yml](.github/workflows/signpath-windows-release.yml)，申请与接入步骤见 [docs/SIGNPATH_SETUP_GUIDE.md](docs/SIGNPATH_SETUP_GUIDE.md)。
-
-### 开源协议与致谢
 - 感谢 [RustDesk](https://github.com/rustdesk/rustdesk) 团队及社区贡献者提供的优秀开源底座。
 - 本仓库代码遵循 **AGPL-3.0** 协议发布；请勿在任何发行版本中嵌入未授权的第三方商业素材或他人私有服务器密钥。
