@@ -108,12 +108,26 @@ try {
     Confirm-File 'target\release\librustdesk.dll'
     Confirm-File 'target\release\deps\dylib_virtual_display.dll'
 
-    Write-Host "Preparing Flutter dependencies ..."
+    Write-Host "Preparing Flutter dependencies and Windows ephemeral config ..."
     Push-Location 'flutter'
     try {
         & flutter pub get
         Assert-BuildStage 'flutter pub get'
+        if (!(Test-Path -LiteralPath 'windows\flutter\ephemeral\generated_config.cmake' -PathType Leaf)) {
+            Write-Host "Bootstrapping Flutter Windows ephemeral config (generated_config.cmake) ..."
+            & flutter build windows --release 2>&1 | Out-Host
+            $global:LASTEXITCODE = 0
+        }
     } finally { Pop-Location }
+    Confirm-File 'flutter\windows\flutter\ephemeral\generated_config.cmake'
+
+    $cacheFile = Join-Path $build 'CMakeCache.txt'
+    if (Test-Path -LiteralPath $cacheFile -PathType Leaf) {
+        $cacheContent = Get-Content -LiteralPath $cacheFile -Raw
+        if ($cacheContent -notmatch [regex]::Escape("CMAKE_GENERATOR:INTERNAL=$CmakeGenerator")) {
+            Remove-Item -LiteralPath $build -Recurse -Force
+        }
+    }
 
     Write-Host "Configuring and building Windows Flutter runner ($CmakeGenerator) ..."
     & $cmake -S flutter/windows -B $build -G $CmakeGenerator -A x64 '-DFLUTTER_TARGET_PLATFORM=windows-x64' '-DCMAKE_POLICY_VERSION_MINIMUM=3.5'

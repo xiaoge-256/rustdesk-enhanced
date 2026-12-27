@@ -1,9 +1,11 @@
-// Applied automatically by scripts/package-android.ps1 unless -UseReleaseKeystore is set.
+// Applied by scripts/package-android.ps1; uses release signing when RUSTDESK_USE_RELEASE_KEYSTORE=1.
 gradle.beforeProject { project ->
     if (project.path == ':app') {
         project.pluginManager.withPlugin('com.android.application') {
             project.androidComponents.finalizeDsl { android ->
-                android.buildTypes.release.signingConfig = android.signingConfigs.debug
+                if (System.getenv('RUSTDESK_USE_RELEASE_KEYSTORE') != '1') {
+                    android.buildTypes.release.signingConfig = android.signingConfigs.debug
+                }
                 def customNdk = System.getenv('RUSTDESK_ANDROID_NDK_VERSION')
                 if (customNdk != null && !customNdk.trim().isEmpty()) {
                     android.ndkVersion = customNdk.trim()

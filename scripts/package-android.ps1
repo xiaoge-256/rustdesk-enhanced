@@ -4,6 +4,7 @@ param(
     [string]$FlutterRoot = $env:FLUTTER_ROOT,
     [string]$GradleExe = '',
     [switch]$UseReleaseKeystore,
+    [string]$KeyPropertiesPath = '',
     [string]$OutputDir = ''
 )
 
@@ -103,6 +104,25 @@ try {
         }
     }
 
+    $repoKeyPropsPath = Join-Path $repo 'flutter\android\key.properties'
+    $copiedKeyProps = $false
+    if ($KeyPropertiesPath) {
+        if (!(Test-Path -LiteralPath $KeyPropertiesPath -PathType Leaf)) {
+            throw "KeyPropertiesPath not found: $KeyPropertiesPath"
+        }
+        Copy-Item -LiteralPath $KeyPropertiesPath -Destination $repoKeyPropsPath -Force
+        $copiedKeyProps = $true
+        $UseReleaseKeystore = $true
+    }
+    if ($UseReleaseKeystore) {
+        if (!(Test-Path -LiteralPath $repoKeyPropsPath -PathType Leaf)) {
+            throw "UseReleaseKeystore requires flutter/android/key.properties or -KeyPropertiesPath <path>."
+        }
+        $env:RUSTDESK_USE_RELEASE_KEYSTORE = '1'
+    } else {
+        $env:RUSTDESK_USE_RELEASE_KEYSTORE = '0'
+    }
+
     $gradleArgs = @(
         '-p', 'flutter/android',
         '--no-daemon',
@@ -111,19 +131,27 @@ try {
         '-Pkotlin.incremental=false',
         '-Pkotlin.compiler.execution.strategy=in-process',
         '-Ptarget-platform=android-arm64',
-        '-Psplit-per-abi=true'
+        '-Psplit-per-abi=true',
+        '-I', "$PSScriptRoot\android-test.gradle",
+        ':app:assembleRelease'
     )
-    if (-not $UseReleaseKeystore) {
-        $gradleArgs += @('-I', "$PSScriptRoot\android-test.gradle")
-    }
-    $gradleArgs += ':app:assembleRelease'
 
-    & $gradleBin @gradleArgs
-    Assert-AndroidStep 'Gradle assembleRelease'
+    try {
+        & $gradleBin @gradleArgs
+        Assert-AndroidStep 'Gradle assembleRelease'
+    } finally {
+        if ($copiedKeyProps -and (Test-Path -LiteralPath $repoKeyPropsPath -PathType Leaf)) {
+            Remove-Item -LiteralPath $repoKeyPropsPath -Force
+        }
+    }
 
     $apk = "$repo\flutter\build\app\outputs\flutter-apk\app-$abi-release.apk"
-    & "$bin\apksigner.bat" verify --verbose --print-certs $apk
+    $certOut = & "$bin\apksigner.bat" verify --verbose --print-certs $apk
+    $certOut
     Assert-AndroidStep 'APK signature verification'
+    if ($UseReleaseKeystore -and (($certOut | Out-String) -match 'CN=Android Debug')) {
+        throw 'APK was unexpectedly signed with Android Debug keystore instead of release keystore!'
+    }
     & "$bin\zipalign.exe" -c -P 16 4 $apk
     Assert-AndroidStep 'APK 16KB page zipalign check'
 
