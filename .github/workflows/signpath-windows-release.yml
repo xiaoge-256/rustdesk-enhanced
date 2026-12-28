@@ -1,9 +1,6 @@
 name: Windows Release Build & SignPath Code Signing
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       signing-policy:
