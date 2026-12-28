@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.19 线上最新</span>
+        <span id="topVersionText">v1.5.20 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.19</strong>
+              <strong id="winVersion">v1.5.20</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">0f6a1e01d7cc4a5bfdad0f2b9a606594cb4021024bfb6e3bd17a094977e8b99b</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">f34b7cd5ee0711ca76f444d189156771924a5159f70d0911ed19646475c16148</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.19/rustdesk-1.5.19-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.20/rustdesk-1.5.20-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.19</strong>
+              <strong id="apkVersion">v1.5.20</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">45aa4a95a81c598b8ba5e0c5c21426f806c5f472105126db73c97af013d69d93</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">5b6acaaba051bc36dfe4ae3337501d57c869d4420860c2fff3f1fa84a532c8c3</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.19/rustdesk-1.5.19-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.20/rustdesk-1.5.20-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -1651,7 +1651,7 @@
           <span>正在同步线上最新发版清单…</span>
         </div>
         <div>
-          最近发布时间：<strong id="publishedAt">2026-12-27</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
+          最近发布时间：<strong id="publishedAt">2026-12-28</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
         </div>
       </div>
     </div>
@@ -2607,8 +2607,20 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
+            <span class="ver-num">v1.5.20</span>
+            <span class="ver-tag">当前最新 · 4K 原画优先与零拷贝操控修复</span>
+          </div>
+          <ul>
+            <li><strong>彻底修复零拷贝硬解下无法缩放与无法移动鼠标：</strong>为 <code>ImageModel</code> 新增 <code>hasVideoFrame</code>（同时识别软件帧与 Android GPU <code>SurfaceTexture</code>），解除 <code>CanvasModel.updateScale</code> / <code>snapBackIfNeeded</code> / <code>CursorModel.updatePan</code> 对 <code>_image == null</code> 的误拦截，并为零拷贝纹理层包裹 <code>IgnorePointer</code>。</li>
+            <li><strong>画质优先 · 原生 4K 原画与高码率保底：</strong>D3D11 GPU VPP 下采样改为仅在主动选择「自动流畅 (Low)」省流档时启用，默认「高清」、以及「超清 (14M)」「原画 (30M)」均保持<strong>原生 1:1 4K 分辨率</strong>输出；彻底拉开四档码率并加高 ABR 清晰度下限（原画 30M 实测原生 4K <code>~28.5 Mbps</code>、下限保底 ≥65% 绝不被砍糊），且切预设画质不再把 60fps 强行降回 30fps。</li>
+            <li><strong>连接进画面提速（STUN 150ms 探测 + 800ms 快速回退）：</strong>新增 60s 缓存型 RFC 5389 UDP 3478 快速探测，仅当 TURN/UDP 实际可达时才启用 WebRTC（实测放行 3478 后 45ms 完成分配、~2.1s 首帧出图），防火墙未放行时零等待秒切 TCP。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
             <span class="ver-num">v1.5.19</span>
-            <span class="ver-tag">当前最新 · 5 项全栈低延迟</span>
+            <span class="ver-tag">5 项全栈低延迟</span>
           </div>
           <ul>
             <li><strong>Android 真 GPU 零拷贝硬解直出：</strong>新增 <code>AndroidHardwareVideoDecoder</code>，将 H.264/H.265 压缩流经 JNI 直喂 <code>MediaCodec</code>（自动启用 API 30+ <code>KEY_LOW_LATENCY=1</code> 与高通厂商低延迟扩展，不兼容机型自动降级标准零拷贝 Surface）并直接输出至 Flutter <code>SurfaceTexture</code>，彻底干掉每帧 33MB 4K RGBA CPU 拷贝，真机解码器帧率上限解锁至 <code>60 fps</code>。</li>
@@ -2748,20 +2760,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.19",
-      published_at: "2026-12-27T10:08:00Z",
+      version: "1.5.20",
+      published_at: "2026-12-28T06:34:15Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.19-x64-install.exe",
-          size: 25603584,
-          sha256: "0f6a1e01d7cc4a5bfdad0f2b9a606594cb4021024bfb6e3bd17a094977e8b99b"
+          file_name: "rustdesk-1.5.20-x64-install.exe",
+          size: 25597952,
+          sha256: "f34b7cd5ee0711ca76f444d189156771924a5159f70d0911ed19646475c16148"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.19-arm64.apk",
-          size: 30139587,
-          sha256: "45aa4a95a81c598b8ba5e0c5c21426f806c5f472105126db73c97af013d69d93"
+          file_name: "rustdesk-1.5.20-arm64.apk",
+          size: 30138765,
+          sha256: "5b6acaaba051bc36dfe4ae3337501d57c869d4420860c2fff3f1fa84a532c8c3"
         }
       ]
     };
@@ -2784,7 +2796,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.19";
+      const ver = meta.version || "1.5.20";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

@@ -1951,6 +1951,8 @@ class ImageModel with ChangeNotifier {
 
   get useTextureRender => _useTextureRender;
 
+  bool get hasVideoFrame => _image != null || _hwReadyDisplays.isNotEmpty;
+
   void setHwTextureId(int display, int textureId) {
     _hwTextureIds[display] = textureId;
   }
@@ -2824,7 +2826,7 @@ class CanvasModel with ChangeNotifier {
   // mobile only
   updateScale(double v, Offset focalPoint) {
     cancelSnapBack();
-    if (parent.target?.imageModel.image == null) return;
+    if (!(parent.target?.imageModel.hasVideoFrame ?? false)) return;
     final s = _scale;
     _scale *= v;
     final maxs = parent.target?.imageModel.maxScale ?? 1;
@@ -2905,7 +2907,7 @@ class CanvasModel with ChangeNotifier {
   /// Also clamps oversized zoomed views so they don't drift completely off-screen.
   void snapBackIfNeeded() {
     if (!isMobile) return;
-    if (parent.target?.imageModel.image == null) return;
+    if (!(parent.target?.imageModel.hasVideoFrame ?? false)) return;
     cancelSnapBack();
     updateSize();
     final dw = getDisplayWidth().toDouble();
@@ -3671,7 +3673,7 @@ class CursorModel with ChangeNotifier {
     final speed = isMobile ? mobilePointerSpeed : 1.0;
     double dx = delta.dx * speed;
     double dy = delta.dy * speed;
-    if (parent.target?.imageModel.image == null) return;
+    if (!(parent.target?.imageModel.hasVideoFrame ?? false)) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
     if (scale <= 0) return;
     dx /= scale;
@@ -4682,7 +4684,7 @@ class FFI {
       model.dispose();
     }
     _terminalModels.clear();
-    if (imageModel.image != null && !isWebDesktop) {
+    if (imageModel.hasVideoFrame && !isWebDesktop) {
       await setCanvasConfig(
           sessionId,
           cursorModel.x,

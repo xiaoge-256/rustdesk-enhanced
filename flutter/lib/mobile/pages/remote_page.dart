@@ -1713,20 +1713,22 @@ class ImagePaint extends StatelessWidget {
         !c.x.isNaN &&
         !c.y.isNaN &&
         s > 0) {
-      return SizedBox.expand(
-        child: Stack(
-          children: [
-            Positioned(
-              left: c.x,
-              top: c.y + adjust,
-              width: rect.width * s,
-              height: rect.height * s,
-              child: Texture(
-                textureId: hwTid,
-                filterQuality: FilterQuality.medium,
+      return IgnorePointer(
+        child: SizedBox.expand(
+          child: Stack(
+            children: [
+              Positioned(
+                left: c.x,
+                top: c.y + adjust,
+                width: rect.width * s,
+                height: rect.height * s,
+                child: Texture(
+                  textureId: hwTid,
+                  filterQuality: FilterQuality.medium,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }

@@ -77,9 +77,9 @@
 ## 二、相比官方原版 RustDesk 的核心增强
 
 ### 1. 零积压与真 GPU 零拷贝低延迟管线（Rust + D3D11 VPP + Android MediaCodec）
-- **编码端 D3D11 GPU VPP 自适应下采样（`libs/scrap/src/dxgi/mod.rs`、`src/server/video_service.rs`、`src/server/video_qos.rs`）**：Windows 4K/2K 宿主机在仅连接兼容移动端（`Android >= v1.5.19`）时，通过 `ID3D11VideoProcessor` 显存零拷贝缩放至 `<=1920×1080` 再送 `VRamEncoder`（逻辑坐标仍保持 1:1 映射、公网带宽直降 75%；桌面端或旧版本客户端连入时自动无缝切回原生分辨率）。
-- **Android `MediaCodec → SurfaceTexture` 真 GPU 零拷贝硬解直出（`AndroidHardwareVideoDecoder.kt`、`libs/scrap/src/android/ffi.rs`、`src/client.rs`、`remote_page.dart`）**：压缩 H.264/H.265 NAL 字节流经 JNI 直喂 Android `MediaCodec`（自动启用 API 30+ `KEY_LOW_LATENCY=1` 与厂商低延迟扩展，不支持时两阶段自动降级为标准零拷贝 `Surface` 模式），每帧排空输出缓冲只渲染最新帧并直出至 Flutter `Texture(textureId)`，彻底消除每帧 33MB 4K RGBA CPU 搬运与 `decodeImageFromPixels` 瓶颈；失败/录屏/VP9/AV1 自动无缝回退兼容路径。
-- **公网 WebRTC/UDP + TURN 中转与 350ms 并发竞速（`src/common.rs`、`src/client.rs`、`src/rendezvous_mediator.rs`、`server-setup/02-setup-coturn-udp.sh`）**：低延迟模式下自建服务器默认放开 WebRTC/UDP，并基于用户填写的中继地址与 `Key` 自动以 RFC 2104 `HMAC-SHA256` 派生 `coturn` STUN/TURN 凭据；强制中转模式内置 350ms TURN-vs-TCP 并发竞速，未开放 3478 防火墙时秒切 TCP `hbbr` 不卡顿。
+- **画质优先原生 4K 与按需 D3D11 GPU VPP 下采样（`libs/scrap/src/dxgi/mod.rs`、`src/server/video_service.rs`、`src/server/video_qos.rs`）**：默认「高清」、以及「超清 (14M)」「原画 (30M)」均保持**原生 1:1 4K 分辨率**与高码率保底（原画 30M 实测原生 4K `~28.5 Mbps`，ABR 下限保底 ≥65% 绝不被砍糊）；仅当移动端主动切换至「自动流畅 (`Low`)」省流模式时，才通过 `ID3D11VideoProcessor` 显存零拷贝缩放至 `<=1920×1080` 再送 `VRamEncoder`（逻辑坐标始终 1:1 映射）。
+- **Android `MediaCodec → SurfaceTexture` 真 GPU 零拷贝硬解直出与操控修复（`AndroidHardwareVideoDecoder.kt`、`libs/scrap/src/android/ffi.rs`、`src/client.rs`、`model.dart`、`remote_page.dart`）**：压缩 H.264/H.265 NAL 字节流经 JNI 直喂 Android `MediaCodec`（自动启用 API 30+ `KEY_LOW_LATENCY=1` 与厂商低延迟扩展，不支持时两阶段自动降级为标准零拷贝 `Surface` 模式），每帧排空输出缓冲只渲染最新帧并直出至 Flutter `Texture(textureId)`（同时支持 `hasVideoFrame` 缩放/回弹/鼠标移动零拦截）；彻底消除每帧 33MB 4K RGBA CPU 搬运与 `decodeImageFromPixels` 瓶颈，失败/录屏/VP9/AV1 自动无缝回退兼容路径。
+- **公网 WebRTC/UDP + TURN 中转、150ms STUN 快速探测与并发竞速（`src/common.rs`、`src/client.rs`、`src/rendezvous_mediator.rs`、`server-setup/02-setup-coturn-udp.sh`）**：自建服务器基于用户填写的中继地址与 `Key` 自动以 RFC 2104 `HMAC-SHA256` 派生 `coturn` STUN/TURN 凭据，先经 150ms 缓存型 RFC 5389 UDP 探测确认 3478 可达再启用 WebRTC（实测放行 3478 后 45ms 完成分配；端口未放行时零等待直接走 TCP `hbbr`，不拖慢进入速度）。
 - **键鼠控制通道隔离 & 零排队优先调度（`src/server/connection.rs`、`src/client/io_loop.rs`）**：服务端发视频帧前优先排空所有控制/光标/TestDelay 消息，拥塞时安全快进跳过积压旧帧到最新关键帧；客户端事件循环启用 `biased;` 优先发键鼠并自动合并连续纯鼠标移动事件。
 - **双显卡 DXGI 自动恢复 & 虚拟 TUN 网卡规避（`src/platform/windows.rs`、`src/rendezvous_mediator.rs`）**：Windows 服务拉起桌面进程前自动识别 Intel 核显 + 独显混合架构并配置省电核显优先，避免 `DXGI DuplicateOutput` 返回 `0x887a0004` 退化为 CPU GDI 抓屏；局域网直连自动跳过 `198.18.0.0/15` 等虚拟 TUN 网卡改绑真实物理 LAN IPv4。
 - **抗抖动快速恢复 QoS & 零积压呈现闸门（`src/server/video_qos.rs`、`src/client/presentation.rs`）**：起步即 `30 fps`、随机抖动容忍阈 `220 ms`、拥塞恢复首包半步回弹次包满血；客户端逐帧非对称 EWMA 统计与 `60 fps` 智能协商。
@@ -175,7 +175,7 @@ Fork 本仓库后，直接进入 **Actions → `RustDesk Windows and Android tes
 ```powershell
 # 首次构建加 -InstallDependencies 自动按根目录 vcpkg.json 安装 x64-windows-static 依赖
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDependencies
-# 产物输出至：dist/rustdesk-1.5.19-x64-install.exe
+# 产物输出至：dist/rustdesk-1.5.20-x64-install.exe
 ```
 
 #### 2. 编译 Android arm64-v8a APK
@@ -189,7 +189,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -InstallDepen
 
   # 3) 打包并校验 arm64-v8a APK（默认使用 debug 测试签名；加 -UseReleaseKeystore 使用正式 keystore）
   powershell -ExecutionPolicy Bypass -File scripts/package-android.ps1
-  # 产物输出至：dist/rustdesk-1.5.19-arm64.apk
+  # 产物输出至：dist/rustdesk-1.5.20-arm64.apk
   ```
 - **在 Linux / macOS 上编译 Rust 核心**（无需 `hwcodec` 补丁）：
   ```bash

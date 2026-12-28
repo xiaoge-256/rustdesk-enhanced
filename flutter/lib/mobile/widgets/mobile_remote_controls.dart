@@ -764,22 +764,38 @@ class _MobileRightControlDrawerState
     _loadAsyncOptions();
   }
 
+  static const int _kOriginalPresetCustomQuality = 280;
+
   Future<void> _loadAsyncOptions() async {
     try {
       final quality =
           await bind.sessionGetImageQuality(sessionId: widget.ffi.sessionId) ??
               '';
+      final customQuality = await bind.sessionGetCustomImageQuality(
+          sessionId: widget.ffi.sessionId);
       final style =
           await bind.sessionGetViewStyle(sessionId: widget.ffi.sessionId) ?? '';
       if (!mounted) return;
       setState(() {
         if (quality == kRemoteImageQualityBest) {
-          _qualityPreset = 'original';
+          _qualityModeTab = 0;
+          _qualityPreset = 'ultra';
         } else if (quality == kRemoteImageQualityLow) {
+          _qualityModeTab = 0;
           _qualityPreset = 'auto';
         } else if (quality == kRemoteImageQualityCustom) {
-          _qualityModeTab = 1;
+          final qVal =
+              (customQuality != null && customQuality.isNotEmpty)
+                  ? customQuality[0]
+                  : 0;
+          if (qVal >= 260 && qVal <= 300) {
+            _qualityModeTab = 0;
+            _qualityPreset = 'original';
+          } else {
+            _qualityModeTab = 1;
+          }
         } else {
+          _qualityModeTab = 0;
           _qualityPreset = 'high';
         }
         if (style.isNotEmpty) _viewStyle = style;
@@ -836,19 +852,28 @@ class _MobileRightControlDrawerState
       _qualityModeTab = 0;
       _qualityPreset = preset;
     });
-    String value = kRemoteImageQualityBalanced;
-    if (preset == 'auto') {
-      value = kRemoteImageQualityLow;
-    } else if (preset == 'ultra' || preset == 'original') {
-      value = kRemoteImageQualityBest;
+    if (preset == 'original') {
+      await bind.sessionSetCustomImageQuality(
+          sessionId: widget.ffi.sessionId,
+          value: _kOriginalPresetCustomQuality);
+    } else {
+      String value = kRemoteImageQualityBalanced;
+      if (preset == 'auto') {
+        value = kRemoteImageQualityLow;
+      } else if (preset == 'ultra') {
+        value = kRemoteImageQualityBest;
+      }
+      await bind.sessionSetImageQuality(
+          sessionId: widget.ffi.sessionId, value: value);
     }
-    await bind.sessionSetImageQuality(
-        sessionId: widget.ffi.sessionId, value: value);
+    bind.sessionRefresh(
+        sessionId: widget.ffi.sessionId,
+        display: widget.ffi.ffiModel.pi.currentDisplay);
     final labelMap = {
       'auto': '自动流畅',
-      'high': '高清',
-      'ultra': '超清',
-      'original': '原画',
+      'high': '高清（原生分辨率）',
+      'ultra': '超清（14M 原生）',
+      'original': '原画（30M 原生）',
     };
     showToast('画质已切换：${labelMap[preset]}');
   }

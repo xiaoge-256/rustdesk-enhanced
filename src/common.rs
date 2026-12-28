@@ -1425,12 +1425,18 @@ pub fn get_local_option(key: &str) -> String {
     {
         if v.is_empty() {
             if !is_public(&Config::get_rendezvous_server()) {
-                // In low-latency mode, keep WebRTC and UDP punch enabled on self-hosted
-                // servers too so TURN/UDP relay and UDP P2P work out of the box.
-                if (key == keys::OPTION_ENABLE_WEBRTC || key == keys::OPTION_ENABLE_UDP_PUNCH)
-                    && is_low_latency_enabled()
-                {
-                    return "Y".to_owned();
+                // In low-latency mode, keep UDP punch enabled on self-hosted servers,
+                // and enable WebRTC only when STUN/TURN ICE servers are configured and
+                // reachable (avoids 2.5s+ ICE stalls when port 3478 is firewalled).
+                if is_low_latency_enabled() {
+                    if key == keys::OPTION_ENABLE_UDP_PUNCH {
+                        return "Y".to_owned();
+                    }
+                    if key == keys::OPTION_ENABLE_WEBRTC
+                        && !Config::get_option(keys::OPTION_ICE_SERVERS).trim().is_empty()
+                    {
+                        return "Y".to_owned();
+                    }
                 }
                 return "N".to_owned();
             }
@@ -1533,9 +1539,68 @@ fn is_auto_generated_turn_ice_value(existing: &str) -> bool {
     t.starts_with("stun:") && t.contains(&format!(",turn://{AUTO_TURN_USERNAME}:"))
 }
 
+/// Fast (<=150ms) cached RFC 5389 STUN Binding Request probe over UDP.
+/// Prevents auto-enabling TURN/WebRTC when UDP 3478 is blocked by a cloud firewall,
+/// avoiding multi-second ICE gathering delays on every connection.
+fn probe_stun_udp_reachable(host: &str, port: u16) -> bool {
+    use std::net::{ToSocketAddrs, UdpSocket};
+    use std::time::Instant;
+
+    lazy_static::lazy_static! {
+        static ref STUN_PROBE_CACHE: Mutex<HashMap<String, (Instant, bool)>> =
+            Mutex::new(HashMap::new());
+    }
+    const CACHE_TTL: Duration = Duration::from_secs(60);
+    const PROBE_TIMEOUT: Duration = Duration::from_millis(150);
+
+    let cache_key = format!("{host}:{port}");
+    if let Ok(guard) = STUN_PROBE_CACHE.lock() {
+        if let Some((ts, ok)) = guard.get(&cache_key) {
+            if ts.elapsed() < CACHE_TTL {
+                return *ok;
+            }
+        }
+    }
+
+    let reachable = (|| -> bool {
+        let addr_str = format!("{host}:{port}");
+        let Ok(mut addrs) = addr_str.to_socket_addrs() else {
+            return false;
+        };
+        let Some(target) = addrs.next() else {
+            return false;
+        };
+        let bind_addr = if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+        let Ok(sock) = UdpSocket::bind(bind_addr) else {
+            return false;
+        };
+        let _ = sock.set_read_timeout(Some(PROBE_TIMEOUT));
+        let _ = sock.set_write_timeout(Some(PROBE_TIMEOUT));
+        // RFC 5389 STUN Binding Request (20 bytes: type 0x0001, len 0, magic cookie 0x2112A442, txid)
+        const STUN_REQ: [u8; 20] = [
+            0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42, 0x52, 0x44, 0x54, 0x55, 0x52, 0x4E,
+            0x30, 0x31, 0x32, 0x33, 0x34, 0x35,
+        ];
+        if sock.send_to(&STUN_REQ, target).is_err() {
+            return false;
+        }
+        let mut buf = [0u8; 256];
+        match sock.recv_from(&mut buf) {
+            Ok((n, _)) => n >= 20 && buf[4..8] == [0x21, 0x12, 0xA4, 0x42],
+            Err(_) => false,
+        }
+    })();
+
+    if let Ok(mut guard) = STUN_PROBE_CACHE.lock() {
+        guard.insert(cache_key, (Instant::now(), reachable));
+    }
+    reachable
+}
+
 /// Automatically derives STUN/TURN UDP relay endpoints from the user's configured
 /// relay/ID server and public key (`id_ed25519.pub`) when `ice-servers` is unset
-/// (or previously auto-derived). Never overwrites custom user-configured ICE servers.
+/// (or previously auto-derived) AND UDP 3478 responds to a fast STUN probe.
+/// Never overwrites custom user-configured ICE servers.
 pub fn ensure_auto_turn_ice_servers() {
     if !is_low_latency_enabled() {
         return;
@@ -1554,12 +1619,26 @@ pub fn ensure_auto_turn_ice_servers() {
     if server.trim().is_empty() || is_public(&server) {
         return;
     }
+    let Some(host) = extract_host_for_auto_turn(&server) else {
+        return;
+    };
+    if !probe_stun_udp_reachable(&host, AUTO_TURN_PORT) {
+        if !existing.trim().is_empty() {
+            Config::set_option(keys::OPTION_ICE_SERVERS.to_owned(), String::new());
+            log::info!(
+                "Cleared unreachable auto-derived STUN/TURN ({}:{}) to keep connections fast",
+                host,
+                AUTO_TURN_PORT
+            );
+        }
+        return;
+    }
     let key = Config::get_option("key");
     if let Some(derived) = derive_auto_turn_ice_servers(&server, &key) {
         if existing.trim() != derived {
             Config::set_option(keys::OPTION_ICE_SERVERS.to_owned(), derived);
             log::info!(
-                "Auto-configured STUN/TURN UDP ICE servers from configured relay host"
+                "Auto-configured reachable STUN/TURN UDP ICE servers from configured relay host"
             );
         }
     }

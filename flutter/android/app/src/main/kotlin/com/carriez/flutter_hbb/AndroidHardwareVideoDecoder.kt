@@ -155,6 +155,9 @@ object AndroidHardwareVideoDecoder {
 
     private fun createLowLatencyDecoder(mime: String, surface: Surface): MediaCodec {
         // Stage 1: try hardware low-latency flags (API 30+ KEY_LOW_LATENCY + vendor extensions)
+        // Note: do NOT override KEY_MAX_WIDTH/KEY_MAX_HEIGHT/KEY_MAX_INPUT_SIZE here — modern
+        // Qualcomm/MediaTek decoders already allocate ~8.8MB buffers up to 4K/8K natively and
+        // handle SPS/PPS resolution changes automatically via INFO_OUTPUT_FORMAT_CHANGED.
         var firstAttempt: MediaCodec? = null
         try {
             val codec = MediaCodec.createDecoderByType(mime)

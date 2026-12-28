@@ -54,6 +54,8 @@ pub const MAX_FPS: u32 = 120;
 pub const INIT_FPS: u32 = 15;
 const LOW_LATENCY_INIT_FPS: u32 = 30;
 const LOW_LATENCY_DELAY_THRESHOLD_MS: u32 = 220;
+const LOW_LATENCY_BR_BALANCED: f32 = 1.2;
+const LOW_LATENCY_BR_BEST: f32 = 2.8;
 const MIN_AUTO_FPS: u32 = 5;
 const ADAPTIVE_MOBILE_SCALE_MIN_VERSION: &str = "1.5.19";
 const ADAPTIVE_MOBILE_MAX_WIDTH: usize = 1920;
@@ -462,6 +464,9 @@ impl VideoQoS {
         #[cfg(not(test))]
         {
             self.low_latency = crate::is_low_latency_enabled();
+            if self.users.len() == 1 && self.low_latency {
+                self.ratio = self.target_ratio();
+            }
         }
     }
 
@@ -472,11 +477,20 @@ impl VideoQoS {
         }
     }
 
-    /// Returns adaptive encode dimensions when all connected viewers are mobile clients
-    /// that support GPU SurfaceTexture / scaled rendering (>= v1.5.19). Desktop viewers
-    /// and older clients always receive native 1:1 capture dimensions.
+    /// Returns adaptive encode dimensions when all connected viewers are compatible mobile
+    /// clients explicitly requesting bandwidth-saving Low quality (or custom ratio < 0.8).
+    /// Balanced (HD), Best (Ultra), and high Custom (Original) modes always preserve native
+    /// 1:1 capture resolution (e.g. native 4K) to prioritize image sharpness.
     pub fn target_encode_dimensions(&self, src_w: usize, src_h: usize) -> (usize, usize) {
         if !self.low_latency || self.users.is_empty() || self.record() {
+            return (src_w, src_h);
+        }
+        let allow_downscale = match self.latest_quality() {
+            Quality::Low => true,
+            Quality::Custom(r) if r < 0.8 => true,
+            Quality::Balanced | Quality::Best | Quality::Custom(_) => false,
+        };
+        if !allow_downscale {
             return (src_w, src_h);
         }
         let min_ver = hbb_common::get_version_number(ADAPTIVE_MOBILE_SCALE_MIN_VERSION);
@@ -538,7 +552,7 @@ impl VideoQoS {
         if let Some(user) = self.users.get_mut(&id) {
             user.quality = quality;
             // update ratio directly
-            self.ratio = self.latest_quality().ratio();
+            self.ratio = self.target_ratio();
         }
     }
 
@@ -549,7 +563,7 @@ impl VideoQoS {
     }
 
     pub fn user_network_delay(&mut self, id: i32, delay: u32) {
-        let target_ratio = self.latest_quality().ratio();
+        let target_ratio = self.target_ratio();
         // Fewer frames only save bytes with encoders that size frames for a fixed rate;
         // bitrate-targeted encoders keep the bitrate, so the bitrate has to come down first.
         let bitrate_first = self.can_reduce_bitrate();
@@ -760,7 +774,7 @@ impl VideoQoS {
                 self.adjust_ratio(dynamic_screen);
             }
         } else {
-            self.ratio = self.latest_quality().ratio();
+            self.ratio = self.target_ratio();
         }
     }
 
@@ -786,7 +800,22 @@ impl VideoQoS {
             .1
     }
 
-    // Lowest ratio the latest quality allows: keeps about 1Mbps at high resolutions.
+    #[inline]
+    fn target_ratio(&self) -> f32 {
+        let q = self.latest_quality();
+        if !self.low_latency {
+            return q.ratio();
+        }
+        match q {
+            Quality::Best => LOW_LATENCY_BR_BEST,
+            Quality::Balanced => LOW_LATENCY_BR_BALANCED,
+            Quality::Low => BR_SPEED,
+            Quality::Custom(v) => v,
+        }
+    }
+
+    // Lowest ratio the latest quality allows: keeps about 1Mbps at high resolutions,
+    // and preserves a high sharpness floor when low-latency quality priority is active.
     fn min_ratio(&self) -> f32 {
         let current_bitrate = self.bitrate();
         let ratio_1mbps = if current_bitrate > 0 {
@@ -794,6 +823,15 @@ impl VideoQoS {
         } else {
             None
         };
+        if self.low_latency {
+            return match self.latest_quality() {
+                Quality::Best => (LOW_LATENCY_BR_BEST * 0.65).max(BR_BEST),
+                Quality::Balanced => (LOW_LATENCY_BR_BALANCED * 0.6).max(BR_BALANCED),
+                Quality::Custom(v) if v >= 1.5 => (v * 0.65).max(BR_BEST),
+                Quality::Custom(v) if v >= 0.8 => (v * 0.6).max(BR_SPEED),
+                Quality::Low | Quality::Custom(_) => BR_MIN_HIGH_RESOLUTION,
+            };
+        }
         match self.latest_quality() {
             Quality::Best => {
                 let mut min = BR_BEST / 2.5;
@@ -852,7 +890,7 @@ impl VideoQoS {
             return;
         }
 
-        let target_ratio = self.latest_quality().ratio();
+        let target_ratio = self.target_ratio();
         let current_ratio = self.ratio;
         let current_bitrate = self.bitrate();
 
@@ -1106,13 +1144,28 @@ mod tests {
         qos.low_latency = true;
         qos.on_connection_open(1);
         qos.set_user_client_info(1, "Android", "1.5.19");
+        // Default Balanced / Best / high Custom prioritize native 4K sharpness
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
+        qos.user_image_quality(1, ImageQuality::Best.value());
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
+        assert!(qos.ratio() >= LOW_LATENCY_BR_BEST - 0.01);
+        assert!(qos.min_ratio() >= BR_BEST);
+
+        // High custom (Original 30M preset: 280 << 8 => ratio 5.6) stays native 4K with high floor
+        qos.user_image_quality(1, 280 << 8);
+        assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
+        assert!(qos.ratio() >= 5.5);
+        assert!(qos.min_ratio() >= 3.5);
+
+        // Low quality explicitly enables 1080p GPU downscaling on compatible mobile clients
+        qos.user_image_quality(1, ImageQuality::Low.value());
         assert_eq!(qos.target_encode_dimensions(3840, 2160), (1920, 1080));
 
-        // Older Android client stays native
+        // Older Android client stays native even in Low quality
         qos.set_user_client_info(1, "Android", "1.5.18");
         assert_eq!(qos.target_encode_dimensions(3840, 2160), (3840, 2160));
 
-        // Restoring compatible Android re-enables downscaling
+        // Restoring compatible Android re-enables downscaling for Low quality
         qos.set_user_client_info(1, "Android", "1.5.19");
         assert_eq!(qos.target_encode_dimensions(3840, 2160), (1920, 1080));
 

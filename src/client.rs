@@ -677,7 +677,13 @@ impl Client {
             .parse::<f64>()
         {
             Ok(secs) if secs.is_finite() && secs > 0.0 => (secs * 1000.0).round() as u64,
-            _ => Self::RELAY_FALLBACK_DELAY_MS,
+            _ => {
+                if !cfg!(test) && crate::is_low_latency_enabled() {
+                    800
+                } else {
+                    Self::RELAY_FALLBACK_DELAY_MS
+                }
+            }
         }
     }
 
