@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.20 线上最新</span>
+        <span id="topVersionText">v1.5.21 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.20</strong>
+              <strong id="winVersion">v1.5.21</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1577,12 +1577,12 @@
           </div>
 
           <div class="sha-row" title="Windows 安装包 SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="winSha">f34b7cd5ee0711ca76f444d189156771924a5159f70d0911ed19646475c16148</span></span>
+            <span class="sha-text">SHA-256: <span id="winSha">32621d7e7aa44e73988784cf4ee1498048033963122600d6a230f7306376f46d</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('winSha').textContent, '已复制 Windows 安装包 SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.20/rustdesk-1.5.20-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.21/rustdesk-1.5.21-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.20</strong>
+              <strong id="apkVersion">v1.5.21</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1626,12 +1626,12 @@
           </div>
 
           <div class="sha-row" title="Android APK SHA-256 校验值">
-            <span class="sha-text">SHA-256: <span id="apkSha">5b6acaaba051bc36dfe4ae3337501d57c869d4420860c2fff3f1fa84a532c8c3</span></span>
+            <span class="sha-text">SHA-256: <span id="apkSha">fad9c6ae075b749e6532746bf863657c3ced9a4379378458cca7c4b2b7519d5e</span></span>
             <button class="mini-btn" type="button" onclick="copyText(document.getElementById('apkSha').textContent, '已复制 Android APK SHA-256')">复制哈希</button>
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.20/rustdesk-1.5.20-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.21/rustdesk-1.5.21-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -1651,7 +1651,7 @@
           <span>正在同步线上最新发版清单…</span>
         </div>
         <div>
-          最近发布时间：<strong id="publishedAt">2026-12-28</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
+          最近发布时间：<strong id="publishedAt">2026-12-29</strong> · 已安装旧版可在软件内「我的 → 检查版本更新」一键热更新
         </div>
       </div>
     </div>
@@ -2607,8 +2607,19 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
+            <span class="ver-num">v1.5.21</span>
+            <span class="ver-tag">当前最新 · 移动端长按操作修复</span>
+          </div>
+          <ul>
+            <li><strong>修复远控 300ms 长按拖拽失效：</strong>在 <code>MobileRawPointerTracker</code> 中新增自然静止容差 <code>longPressDriftTolerance = 14dp</code>，避免高分屏上拇指长按时 4–12dp 的正常微晃被误判为滑动而静默拦截长按（微调瞄准抬手仍抑制误点击，大范围划动与多指触控仍自动取消长按）。</li>
+            <li><strong>完善开源仓库构建脚本与图标追踪：</strong>补齐 <code>.gitignore</code> 中误忽略的 Android CI 构建脚本及必要资源，确保其他人直接 <code>git clone</code> 或通过 GitHub Actions 均可顺利构建。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
             <span class="ver-num">v1.5.20</span>
-            <span class="ver-tag">当前最新 · 4K 原画优先与零拷贝操控修复</span>
+            <span class="ver-tag">4K 原画优先与零拷贝操控修复</span>
           </div>
           <ul>
             <li><strong>彻底修复零拷贝硬解下无法缩放与无法移动鼠标：</strong>为 <code>ImageModel</code> 新增 <code>hasVideoFrame</code>（同时识别软件帧与 Android GPU <code>SurfaceTexture</code>），解除 <code>CanvasModel.updateScale</code> / <code>snapBackIfNeeded</code> / <code>CursorModel.updatePan</code> 对 <code>_image == null</code> 的误拦截，并为零拷贝纹理层包裹 <code>IgnorePointer</code>。</li>
@@ -2760,20 +2771,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.20",
-      published_at: "2026-12-28T06:34:15Z",
+      version: "1.5.21",
+      published_at: "2026-12-29T14:58:00Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.20-x64-install.exe",
-          size: 25597952,
-          sha256: "f34b7cd5ee0711ca76f444d189156771924a5159f70d0911ed19646475c16148"
+          file_name: "rustdesk-1.5.21-x64-install.exe",
+          size: 25598976,
+          sha256: "32621d7e7aa44e73988784cf4ee1498048033963122600d6a230f7306376f46d"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.20-arm64.apk",
-          size: 30138765,
-          sha256: "5b6acaaba051bc36dfe4ae3337501d57c869d4420860c2fff3f1fa84a532c8c3"
+          file_name: "rustdesk-1.5.21-arm64.apk",
+          size: 30139120,
+          sha256: "fad9c6ae075b749e6532746bf863657c3ced9a4379378458cca7c4b2b7519d5e"
         }
       ]
     };
@@ -2796,7 +2807,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.20";
+      const ver = meta.version || "1.5.21";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

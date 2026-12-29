@@ -17,7 +17,12 @@ cert.pfx
 *png
 !libs/portable/src/res/label.png
 !res/mac-tray-dark-x2.png
+!flutter/android/app/src/main/res/mipmap-*/*.png
+!flutter/assets/*.png
+!res/*.png
 *svg
+!flutter/assets/*.svg
+!res/*.svg
 *jpg
 sciter.dll
 **pdb
