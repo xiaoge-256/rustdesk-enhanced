@@ -79,7 +79,7 @@ class RawTouchGestureDetectorRegion extends StatefulWidget {
       _RawTouchGestureDetectorRegionState();
 }
 
-/// Modern touch-friendly mobile/touch gesture model:
+/// UU-aligned mobile/touch gesture model:
 /// - LongPress (300ms) -> left-button hold & drag (both mouseMode & touchMode), NEVER right click.
 /// - Two-finger tap -> right click (both mouseMode & touchMode).
 /// - touchMode:
@@ -95,7 +95,7 @@ class RawTouchGestureDetectorRegion extends StatefulWidget {
 ///     TwoFingerTap -> right click at cursor
 class _RawTouchGestureDetectorRegionState
     extends State<RawTouchGestureDetectorRegion> with WidgetsBindingObserver {
-  static const Duration _kLongPressDragDuration = Duration(milliseconds: 300);
+  static const Duration _kUuLongPressDragDuration = Duration(milliseconds: 300);
 
   Offset _cacheLongPressPosition = Offset(0, 0);
   // Timestamp of the last long press event.
@@ -414,7 +414,7 @@ class _RawTouchGestureDetectorRegionState
     }
   }
 
-  // Touch operation logic: 300ms long press enters left-button hold & drag (never right click).
+  // UU operation logic: 300ms long press enters left-button hold & drag (never right click).
   onLongPressStart(BuildContext context, LongPressStartDetails d) async {
     if (isNotTouchBasedDevice()) {
       return;
@@ -426,8 +426,8 @@ class _RawTouchGestureDetectorRegionState
     if (isSpecialHoldDragActive || _holdDragPressed) {
       return;
     }
-    if (isMobile && !handleTouch && _rawPointerTracker.movedInCurrentGesture) {
-      // Finger already moved past fine-aim threshold -> cursor movement, not stationary long-press.
+    if (isMobile && !handleTouch && !_rawPointerTracker.canTriggerLongPress) {
+      // Finger drifted beyond natural stationary hold tolerance (14dp) -> cursor sweep, not long-press.
       return;
     }
     if (!inputModel.keyboardPerm ||
@@ -549,7 +549,7 @@ class _RawTouchGestureDetectorRegionState
         : _doubleFinerTapPosition;
 
     if (handleTouch) {
-      // Touch-mode right click: move cursor to first finger tap position & right click.
+      // UU touch_mode right click (TOUCH_TAP): move cursor to first finger tap position & right click.
       if (!ffi.cursorModel.isInRemoteRect(tapPos)) {
         return;
       }
@@ -562,7 +562,7 @@ class _RawTouchGestureDetectorRegionState
       }
       await inputModel.tap(MouseButtons.right);
     } else {
-      // Pointer-mode right click: right click at current pointer position.
+      // UU pointer_mode right click (SIMPLE_TAP): right click at current pointer position.
       if (ffi.cursorModel.shouldBlock(tapPos.dx, tapPos.dy)) {
         return;
       }
@@ -838,7 +838,7 @@ class _RawTouchGestureDetectorRegionState
       LongPressGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
               () => LongPressGestureRecognizer(
-                  duration: _kLongPressDragDuration), (instance) {
+                  duration: _kUuLongPressDragDuration), (instance) {
         instance
           ..onLongPressDown = onLongPressDown
           ..onLongPressStart =

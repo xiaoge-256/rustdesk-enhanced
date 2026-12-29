@@ -143,6 +143,40 @@ void main() {
       );
       expect(tracker.activeCount, 0);
     });
+
+    test('allows 300ms long-press during natural thumb wobble but blocks during cursor sweep',
+        () {
+      final tracker = MobileRawPointerTracker(
+        startSlop: 4.0,
+        longPressDriftTolerance: 14.0,
+      );
+
+      // 8dp wobble while holding thumb still: suppresses accidental tap, keeps long-press allowed
+      tracker.onPointerDown(1, const Offset(200, 200), 1000);
+      tracker.onPointerMove(
+        pointer: 1,
+        localPosition: const Offset(208, 200),
+        isDown: true,
+        nowMs: 1120,
+      );
+      expect(tracker.movedInCurrentGesture, isTrue);
+      expect(tracker.canTriggerLongPress, isTrue);
+
+      // Continuing to sweep 25dp from down position: blocks long-press
+      tracker.onPointerMove(
+        pointer: 1,
+        localPosition: const Offset(225, 200),
+        isDown: true,
+        nowMs: 1200,
+      );
+      expect(tracker.canTriggerLongPress, isFalse);
+
+      // Multi-touch cancels long-press eligibility
+      expect(tracker.onPointerEnd(1, 1300), isTrue);
+      tracker.onPointerDown(3, const Offset(300, 300), 2000);
+      tracker.onPointerDown(4, const Offset(350, 300), 2020);
+      expect(tracker.canTriggerLongPress, isFalse);
+    });
   });
 
   group('HoldTapMoveGestureRecognizer regression fixes', () {

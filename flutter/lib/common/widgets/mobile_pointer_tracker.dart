@@ -28,6 +28,7 @@ class MobileRawPointerMoveResult {
 ///    (auto-adopts a live `down == true` pointer on `PointerMove`).
 class MobileRawPointerTracker {
   final double startSlop;
+  final double longPressDriftTolerance;
   final int staleTimeoutMs;
   final int multiTouchRecoverGraceMs;
   final int prevMoveClickWindowMs;
@@ -39,10 +40,12 @@ class MobileRawPointerTracker {
   int _lastMultiTouchEndMs = 0;
   bool _movedInCurrentGesture = false;
   bool _prevGestureMoved = false;
+  double _maxDistanceFromDown = 0.0;
   int _lastMoveEndMs = 0;
 
   MobileRawPointerTracker({
     this.startSlop = 4.0,
+    this.longPressDriftTolerance = 14.0,
     this.staleTimeoutMs = 1200,
     this.multiTouchRecoverGraceMs = 90,
     this.prevMoveClickWindowMs = 350,
@@ -53,6 +56,9 @@ class MobileRawPointerTracker {
   bool get movedInCurrentGesture => _movedInCurrentGesture;
   bool get prevGestureMoved => _prevGestureMoved;
   bool get isMultiTouchActive => _multiTouchActive;
+  double get maxDistanceFromDown => _maxDistanceFromDown;
+  bool get canTriggerLongPress =>
+      !_multiTouchActive && _maxDistanceFromDown <= longPressDriftTolerance;
 
   void consumePrevGestureMoved() {
     _prevGestureMoved = false;
@@ -66,6 +72,7 @@ class MobileRawPointerTracker {
     _lastMultiTouchEndMs = 0;
     _movedInCurrentGesture = false;
     _prevGestureMoved = false;
+    _maxDistanceFromDown = 0.0;
   }
 
   void _pruneStalePointers(int nowMs, {int? keepPointer}) {
@@ -98,10 +105,12 @@ class MobileRawPointerTracker {
       _primaryDownPos = localPosition;
       _multiTouchActive = false;
       _movedInCurrentGesture = false;
+      _maxDistanceFromDown = 0.0;
     } else {
       _multiTouchActive = true;
       _primaryPointer = null;
       _primaryDownPos = null;
+      _maxDistanceFromDown = double.infinity;
     }
   }
 
@@ -126,12 +135,14 @@ class MobileRawPointerTracker {
         _primaryDownPos = localPosition;
         _multiTouchActive = false;
         _movedInCurrentGesture = false;
+        _maxDistanceFromDown = 0.0;
         return null;
       }
       _pointers[pointer] = _TrackedPointer(localPosition, nowMs);
       _multiTouchActive = true;
       _primaryPointer = null;
       _primaryDownPos = null;
+      _maxDistanceFromDown = double.infinity;
       return null;
     }
 
@@ -164,9 +175,14 @@ class MobileRawPointerTracker {
       return null;
     }
 
+    final downPos = _primaryDownPos ?? prevPos;
+    final distFromDown = (localPosition - downPos).distance;
+    if (distFromDown > _maxDistanceFromDown) {
+      _maxDistanceFromDown = distFromDown;
+    }
+
     if (!_movedInCurrentGesture) {
-      final downPos = _primaryDownPos ?? prevPos;
-      if ((localPosition - downPos).distance < startSlop) {
+      if (distFromDown < startSlop) {
         return null;
       }
       _movedInCurrentGesture = true;

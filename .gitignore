@@ -63,6 +63,11 @@ flutter/web/
 # Local git worktrees
 .worktrees/
 flutter/*.sh
+!flutter/build_android_deps.sh
+!flutter/ndk_arm64.sh
+!flutter/ndk_arm.sh
+!flutter/ndk_x64.sh
+!flutter/ndk_x86.sh
 
 # Keep pre-generated FFI bridge files in open-source export so cloners can build without flutter_rust_bridge_codegen
 !src/bridge_generated.rs
