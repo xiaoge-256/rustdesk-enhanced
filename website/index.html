@@ -1514,7 +1514,7 @@
 
       <div class="version-pill" id="topVersionPill">
         <span class="version-dot"></span>
-        <span id="topVersionText">v1.5.21 线上最新</span>
+        <span id="topVersionText">v1.5.22 线上最新</span>
       </div>
     </div>
     <nav class="mobile-subnav" aria-label="手机端快速导航">
@@ -1564,7 +1564,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="winVersion">v1.5.21</strong>
+              <strong id="winVersion">v1.5.22</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1582,7 +1582,7 @@
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.21/rustdesk-1.5.21-x64-install.exe" download>
+            <a class="btn-primary" id="winDownloadBtn" href="../rustdesk-updates/releases/1.5.22/rustdesk-1.5.22-x64-install.exe" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Windows 版</span>
             </a>
@@ -1613,7 +1613,7 @@
           <div class="dl-meta">
             <div class="dl-meta-item">
               <span>当前版本</span>
-              <strong id="apkVersion">v1.5.21</strong>
+              <strong id="apkVersion">v1.5.22</strong>
             </div>
             <div class="dl-meta-item">
               <span>安装包大小</span>
@@ -1631,7 +1631,7 @@
           </div>
 
           <div class="dl-actions">
-            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.21/rustdesk-1.5.21-arm64.apk" download>
+            <a class="btn-primary android-btn" id="apkDownloadBtn" href="../rustdesk-updates/releases/1.5.22/rustdesk-1.5.22-arm64.apk" download>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>立即下载 Android 版</span>
             </a>
@@ -2607,8 +2607,19 @@ if __name__ == "__main__":
       <div class="timeline">
         <div class="ver-card">
           <div class="ver-card-head">
+            <span class="ver-num">v1.5.22</span>
+            <span class="ver-tag">当前最新 · 根治长按左键拖拽与卡死</span>
+          </div>
+          <ul>
+            <li><strong>彻底修复长按后无法移动鼠标与异步竞态：</strong>在指针模式下统一由原始指针监听驱动正常移动与长按左键拖拽，消除按压前微晃造成的首帧跳变与状态卡死；为异步光标移动前后的 <code>onLongPressStart</code> 增加代际令牌（<code>_longPressGeneration</code>）与指针存活校验，杜绝抬手后延迟触发 <code>left down</code>。</li>
+            <li><strong>对齐长按容差并补齐自愈机制：</strong>将 <code>longPressDriftTolerance</code> 对齐 Flutter <code>kTouchSlop</code>（<code>18dp</code>），并在新指针介入时自动清理残留长按状态；新增覆盖完整识别器竞技场的回归测试（26/26 通过）。</li>
+          </ul>
+        </div>
+
+        <div class="ver-card">
+          <div class="ver-card-head">
             <span class="ver-num">v1.5.21</span>
-            <span class="ver-tag">当前最新 · 移动端长按操作修复</span>
+            <span class="ver-tag">移动端长按容差修复与 CI 资产补齐</span>
           </div>
           <ul>
             <li><strong>修复远控 300ms 长按拖拽失效：</strong>在 <code>MobileRawPointerTracker</code> 中新增自然静止容差 <code>longPressDriftTolerance = 14dp</code>，避免高分屏上拇指长按时 4–12dp 的正常微晃被误判为滑动而静默拦截长按（微调瞄准抬手仍抑制误点击，大范围划动与多指触控仍自动取消长按）。</li>
@@ -2771,20 +2782,20 @@ if __name__ == "__main__":
   <script>
     // ---------- 1. Live Metadata Binding (Same-origin relative path, zero hardcoded host) ----------
     const FALLBACK_META = {
-      version: "1.5.21",
-      published_at: "2026-12-29T14:58:00Z",
+      version: "1.5.22",
+      published_at: "2026-12-30T04:13:41Z",
       artifacts: [
         {
           platform: "windows",
-          file_name: "rustdesk-1.5.21-x64-install.exe",
-          size: 25598976,
-          sha256: "32621d7e7aa44e73988784cf4ee1498048033963122600d6a230f7306376f46d"
+          file_name: "rustdesk-1.5.22-x64-install.exe",
+          size: 25601536,
+          sha256: "8bd3348d1d13305c5ea589bbfe1cba3108c3ccaf4f495de6d938b5ecf0f471df"
         },
         {
           platform: "android",
-          file_name: "rustdesk-1.5.21-arm64.apk",
-          size: 30139120,
-          sha256: "fad9c6ae075b749e6532746bf863657c3ced9a4379378458cca7c4b2b7519d5e"
+          file_name: "rustdesk-1.5.22-arm64.apk",
+          size: 30140231,
+          sha256: "182babd37a921ca3e6fd9bbd308722e1f30858475bd940442afa9e16b15d0c64"
         }
       ]
     };
@@ -2807,7 +2818,7 @@ if __name__ == "__main__":
     }
 
     function applyReleaseMeta(meta, isLive) {
-      const ver = meta.version || "1.5.21";
+      const ver = meta.version || "1.5.22";
       document.getElementById("topVersionText").textContent = `v${ver} 线上最新`;
       document.getElementById("winVersion").textContent = `v${ver}`;
       document.getElementById("apkVersion").textContent = `v${ver}`;

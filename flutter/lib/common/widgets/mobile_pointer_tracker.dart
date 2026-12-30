@@ -45,7 +45,7 @@ class MobileRawPointerTracker {
 
   MobileRawPointerTracker({
     this.startSlop = 4.0,
-    this.longPressDriftTolerance = 14.0,
+    this.longPressDriftTolerance = 18.0,
     this.staleTimeoutMs = 1200,
     this.multiTouchRecoverGraceMs = 90,
     this.prevMoveClickWindowMs = 350,
@@ -53,6 +53,8 @@ class MobileRawPointerTracker {
 
   int get activeCount => _pointers.length;
   int? get primaryPointer => _primaryPointer;
+  Offset? get primaryPosition =>
+      _primaryPointer != null ? _pointers[_primaryPointer]?.position : null;
   bool get movedInCurrentGesture => _movedInCurrentGesture;
   bool get prevGestureMoved => _prevGestureMoved;
   bool get isMultiTouchActive => _multiTouchActive;

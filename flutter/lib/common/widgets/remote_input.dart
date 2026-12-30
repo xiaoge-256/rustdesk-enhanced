@@ -114,6 +114,8 @@ class _RawTouchGestureDetectorRegionState
   bool _touchModePanStarted = false;
   bool _holdDragPressed = false;
   bool _longPressLeftDragActive = false;
+  int? _longPressPointerId;
+  int _longPressGeneration = 0;
   Offset? _lastLongPressMovePos;
   Offset _doubleFinerTapPosition = Offset.zero;
 
@@ -143,9 +145,14 @@ class _RawTouchGestureDetectorRegionState
   }
 
   void _releaseStuckDragStates() {
+    // Always invalidate any in-flight async onLongPressStart so a late `move`
+    // completion cannot press left-down or trap `_longPressLeftDragActive`
+    // after the finger has already lifted or cancelled.
+    _longPressGeneration++;
+    _longPressPointerId = null;
+    _lastLongPressMovePos = null;
     if (_longPressLeftDragActive) {
       _longPressLeftDragActive = false;
-      _lastLongPressMovePos = null;
       if (!inputModel.relativeMouseMode.value) {
         inputModel.sendMouse('up', MouseButtons.left);
       }
@@ -195,10 +202,17 @@ class _RawTouchGestureDetectorRegionState
     );
     if (!isMobile || handleTouch || inputModel.isViewOnly) return;
     if (result == null) return;
-    if (_longPressLeftDragActive ||
-        _holdDragPressed ||
-        isSpecialHoldDragActive) {
+    if (_holdDragPressed || isSpecialHoldDragActive) {
       return;
+    }
+    // In mobile pointer mode, drive BOTH normal movement and long-press
+    // left-drag movement from the raw pointer listener so dragging after a
+    // long press never freezes and has zero jump from pre-300ms thumb wobble.
+    // Self-heal if a stale long-press flag belonged to a different pointer.
+    if (_longPressLeftDragActive &&
+        _longPressPointerId != null &&
+        e.pointer != _longPressPointerId) {
+      _releaseStuckDragStates();
     }
     if (ffi.cursorModel.shouldBlock(e.localPosition.dx, e.localPosition.dy)) {
       return;
@@ -404,6 +418,8 @@ class _RawTouchGestureDetectorRegionState
   }
 
   Future<void> _endLongPressLeftDrag() async {
+    _longPressGeneration++;
+    _longPressPointerId = null;
     _lastLongPressMovePos = null;
     if (!_longPressLeftDragActive) {
       return;
@@ -412,6 +428,18 @@ class _RawTouchGestureDetectorRegionState
     if (!inputModel.relativeMouseMode.value) {
       await inputModel.sendMouse('up', MouseButtons.left);
     }
+  }
+
+  bool _isLongPressStillValid(int token) {
+    if (!mounted || token != _longPressGeneration) {
+      return false;
+    }
+    if (isMobile &&
+        (_rawPointerTracker.primaryPointer == null ||
+            _rawPointerTracker.isMultiTouchActive)) {
+      return false;
+    }
+    return true;
   }
 
   // UU operation logic: 300ms long press enters left-button hold & drag (never right click).
@@ -427,12 +455,16 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     if (isMobile && !handleTouch && !_rawPointerTracker.canTriggerLongPress) {
-      // Finger drifted beyond natural stationary hold tolerance (14dp) -> cursor sweep, not long-press.
+      // Finger drifted beyond touch slop (18dp) or multi-touch became active.
       return;
     }
     if (!inputModel.keyboardPerm ||
         inputModel.isViewCamera ||
         inputModel.isViewOnly) {
+      return;
+    }
+    final token = ++_longPressGeneration;
+    if (!_isLongPressStillValid(token)) {
       return;
     }
     if (handleTouch) {
@@ -444,11 +476,13 @@ class _RawTouchGestureDetectorRegionState
       }
       final isMoved =
           await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
-      if (!isMoved) {
+      if (!isMoved || !_isLongPressStillValid(token)) {
         return;
       }
       _longPressLeftDragActive = true;
-      _lastLongPressMovePos = d.localPosition;
+      _longPressPointerId = _rawPointerTracker.primaryPointer;
+      _lastLongPressMovePos =
+          _rawPointerTracker.primaryPosition ?? d.localPosition;
       if (isMobile) {
         HapticFeedback.selectionClick();
       }
@@ -464,9 +498,14 @@ class _RawTouchGestureDetectorRegionState
       final size = MediaQueryData.fromView(View.of(context)).size;
       if (!visible.contains(Offset(offset.dx, offset.dy))) {
         await ffi.cursorModel.move(size.width / 2, size.height / 2);
+        if (!_isLongPressStillValid(token)) {
+          return;
+        }
       }
       _longPressLeftDragActive = true;
-      _lastLongPressMovePos = d.localPosition;
+      _longPressPointerId = _rawPointerTracker.primaryPointer;
+      _lastLongPressMovePos =
+          _rawPointerTracker.primaryPosition ?? d.localPosition;
       if (isMobile) {
         HapticFeedback.selectionClick();
       }
@@ -490,6 +529,11 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     if (!_longPressLeftDragActive) {
+      return;
+    }
+    // Mobile pointer mode drags are driven directly by `_onRawPointerMove`
+    // to prevent double deltas, stale-anchor jumps, and frozen cursors.
+    if (isMobile && !handleTouch) {
       return;
     }
     final prev = _lastLongPressMovePos ?? d.localPosition;
