@@ -2600,6 +2600,17 @@ impl<T: InvokeUiSession> Remote<T> {
                     _ => {}
                 },
                 Some(message::Union::MessageBox(msgbox)) => {
+                    if is_virtual_display_plug_in_error(&msgbox.title, &msgbox.text) {
+                        log::warn!(
+                            "Clearing persisted virtual-display option after peer error: {}",
+                            &msgbox.text
+                        );
+                        self.handler
+                            .lc
+                            .write()
+                            .unwrap()
+                            .set_option("virtual-display".to_owned(), "".to_owned());
+                    }
                     let mut link = msgbox.link;
                     if let Some(v) = config::HELPER_URL.get(&link as &str) {
                         link = v.to_string();
@@ -3452,6 +3463,33 @@ mod tests {
         });
         assert!(!is_pure_mouse_move(&Data::Message(key_msg)));
     }
+
+    #[test]
+    fn detects_virtual_display_plug_in_error_messages() {
+        assert!(is_virtual_display_plug_in_error(
+            "Virtual display",
+            "Failed to plug in virtual display: Failed to install driver."
+        ));
+        assert!(is_virtual_display_plug_in_error(
+            "Virtual display",
+            "idd_not_support_under_win10_2004_tip"
+        ));
+        assert!(!is_virtual_display_plug_in_error(
+            "Virtual display",
+            "Failed to plug out virtual displays: some error"
+        ));
+        assert!(!is_virtual_display_plug_in_error(
+            "Connection Error",
+            "Failed to plug in virtual display: fake"
+        ));
+    }
+}
+
+#[inline]
+fn is_virtual_display_plug_in_error(title: &str, text: &str) -> bool {
+    title == "Virtual display"
+        && (text.starts_with("Failed to plug in virtual display")
+            || text == "idd_not_support_under_win10_2004_tip")
 }
 
 #[inline]
